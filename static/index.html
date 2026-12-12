@@ -1,0 +1,1193 @@
+<!DOCTYPE html>
+<html lang="ko" class="dark">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>LyricFlow AI - AI 작곡 & 가사 다듬기 스튜디오</title>
+    <!-- Tailwind CSS CDN -->
+    <script src="https://cdn.tailwindcss.com"></script>
+    <script>
+        tailwind.config = {
+            darkMode: 'class',
+            theme: {
+                extend: {
+                    colors: {
+                        studio: {
+                            950: '#0B0F17',
+                            900: '#111827',
+                            800: '#1F2937',
+                            700: '#374151',
+                        }
+                    }
+                }
+            }
+        }
+    </script>
+    <style>
+        ::-webkit-scrollbar { width: 6px; height: 6px; }
+        ::-webkit-scrollbar-track { background: #0f172a; }
+        ::-webkit-scrollbar-thumb { background: #334155; border-radius: 3px; }
+        ::-webkit-scrollbar-thumb:hover { background: #475569; }
+        canvas { user-select: none; touch-action: none; }
+        
+        /* Responsive fallback for very short screens / extreme zoom */
+        @media (max-height: 600px) {
+            body {
+                height: auto !important;
+                max-height: none !important;
+                min-height: 100vh !important;
+                overflow-y: auto !important;
+            }
+        }
+    </style>
+</head>
+<body class="bg-studio-950 text-gray-100 h-screen max-h-screen flex flex-col font-sans overflow-hidden select-none">
+
+    <!-- Top Navigation Header -->
+    <header class="bg-studio-900 border-b border-gray-800 px-4 py-2.5 flex items-center justify-between z-20 shadow-md flex-shrink-0">
+        <!-- Logo & Title -->
+        <div class="flex items-center space-x-3">
+            <div class="w-9 h-9 rounded-xl bg-gradient-to-tr from-indigo-500 via-purple-500 to-pink-500 flex items-center justify-center shadow-lg shadow-indigo-500/20">
+                <svg class="w-5 h-5 text-white" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                    <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M9 19V6l12-3v13M9 19c0 1.105-1.343 2-3 2s-3-.895-3-2 1.343-2 3-2 3 .895 3 2zm12-3c0 1.105-1.343 2-3 2s-3-.895-3-2 1.343-2 3-2 3 .895 3 2zM9 10l12-3"/>
+                </svg>
+            </div>
+            <div>
+                <div class="flex items-center space-x-2">
+                    <h1 class="font-bold text-base tracking-tight text-white flex items-center">
+                        LyricFlow <span class="text-indigo-400 ml-1">AI</span>
+                    </h1>
+                    <span class="text-[10px] uppercase font-bold tracking-wider px-1.5 py-0.5 rounded bg-indigo-900/60 text-indigo-300 border border-indigo-700">MVP 1.0</span>
+                </div>
+                <div id="project-title" class="text-xs text-gray-400 font-medium truncate max-w-xs">새벽 세 시의 기억</div>
+            </div>
+        </div>
+
+        <!-- Transport & Playback Center -->
+        <div class="flex items-center space-x-3 bg-studio-950 px-3 py-1.5 rounded-xl border border-gray-800">
+            <!-- Rewind -->
+            <button id="btn-rewind" title="처음으로" class="p-1.5 rounded-lg text-gray-400 hover:text-white hover:bg-gray-800 transition">
+                <svg class="w-4 h-4" fill="currentColor" viewBox="0 0 24 24"><path d="M11 18V6l-8.5 6 8.5 6zm.5-6l8.5 6V6l-8.5 6z"/></svg>
+            </button>
+            <!-- Play / Pause -->
+            <button id="btn-play" class="flex items-center px-4 py-1.5 rounded-lg bg-emerald-600 hover:bg-emerald-500 text-white font-semibold text-sm transition shadow-lg shadow-emerald-900/30">
+                <svg class="w-4 h-4 mr-1.5" fill="currentColor" viewBox="0 0 24 24"><path d="M8 5v14l11-7z"/></svg> 재생
+            </button>
+            <!-- Stop -->
+            <button id="btn-stop" title="정지" class="p-1.5 rounded-lg text-gray-400 hover:text-white hover:bg-gray-800 transition">
+                <svg class="w-4 h-4" fill="currentColor" viewBox="0 0 24 24"><path d="M6 6h12v12H6z"/></svg>
+            </button>
+
+            <!-- Time Display -->
+            <div class="px-2.5 py-1 bg-gray-900 rounded border border-gray-700 font-mono text-xs text-amber-400 flex items-center space-x-1">
+                <span class="text-gray-500 text-[10px]">BAR</span>
+                <span id="display-time" class="font-bold">1 : 1</span>
+            </div>
+
+            <div class="h-4 w-px bg-gray-700"></div>
+
+            <!-- Tempo & Key -->
+            <div class="flex items-center space-x-2 text-xs">
+                <span class="text-gray-400">BPM</span>
+                <input id="input-bpm" type="number" min="50" max="220" value="92" class="w-14 bg-gray-900 border border-gray-700 rounded px-1.5 py-0.5 text-center text-white focus:outline-none focus:border-indigo-500 font-mono font-bold">
+            </div>
+        </div>
+
+        <!-- Versions & Export Actions -->
+        <div class="flex items-center space-x-3">
+            <!-- A/B/C Version Switcher (시 특화 3색 편곡 방향) -->
+            <div class="flex bg-gray-900 p-1 rounded-lg border border-gray-800 text-xs">
+                <button data-version="A" class="version-tab px-2.5 py-0.5 rounded-md bg-indigo-600 text-white font-semibold transition flex flex-col items-center" title="적은 편곡, 담백한 멜로디, 시구 전달 우선 (문학성·낭독성 강조)">
+                    <span class="font-bold">Ver A</span>
+                    <span class="text-[9px] opacity-80">원문 중심</span>
+                </button>
+                <button data-version="B" class="version-tab px-2.5 py-0.5 rounded-md text-gray-400 hover:text-white transition flex flex-col items-center" title="강한 훅, 반복 후렴, 리듬감 강화 (유튜브 대중성·짧은 클립)">
+                    <span class="font-bold">Ver B</span>
+                    <span class="text-[9px] opacity-80">현대 팝 해석</span>
+                </button>
+                <button data-version="C" class="version-tab px-2.5 py-0.5 rounded-md text-gray-400 hover:text-white transition flex flex-col items-center" title="피아노·패드·리버브 중심, 느린 전개 (감상 영상·시각화 콘텐츠)">
+                    <span class="font-bold">Ver C</span>
+                    <span class="text-[9px] opacity-80">공간적 서정</span>
+                </button>
+            </div>
+
+            <div class="h-4 w-px bg-gray-800"></div>
+
+            <!-- Poetry Metadata & YouTube Credits -->
+            <button id="btn-open-poetry-meta" title="시 원작 해설 및 저작권 체크리스트·유튜브 설명란 생성" class="flex items-center px-2.5 py-1.5 rounded-lg bg-indigo-950/80 hover:bg-indigo-900 text-xs font-semibold text-indigo-300 border border-indigo-700/60 transition">
+                <span class="mr-1">⚖️</span> 시 권리검토·크레딧
+            </button>
+
+            <!-- Export Buttons -->
+            <button id="btn-export-midi" title="표준 MIDI 파일 다운로드 (DAW 연동용)" class="flex items-center px-2.5 py-1.5 rounded-lg bg-gray-800 hover:bg-gray-700 text-xs font-semibold text-gray-200 border border-gray-700 transition">
+                <svg class="w-3.5 h-3.5 mr-1 text-purple-400" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M4 16v1a3 3 0 003 3h10a3 3 0 003-3v-1m-4-4l-4 4m0 0l-4-4m4 4V4"/></svg>
+                MIDI
+            </button>
+            <div class="relative inline-flex shadow-sm rounded-lg">
+                <button id="btn-export-wav-demo" title="가사 전달 검토용 AI 가이드 보컬 포함 데모 WAV 다운로드" class="flex items-center px-2.5 py-1.5 rounded-l-lg bg-emerald-950/80 hover:bg-emerald-900 text-xs font-semibold text-emerald-300 border border-emerald-700/70 transition">
+                    <svg class="w-3.5 h-3.5 mr-1 text-emerald-400" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M19 11a7 7 0 01-7 7m0 0a7 7 0 01-7-7m7 7v4m0 0H8m4 0h4m-4-8a3 3 0 100-6 3 3 0 000 6z"/></svg>
+                    🎤 보컬 데모 WAV
+                </button>
+                <button id="btn-export-wav-mr" title="보컬을 제외한 순수 반주(MR) 16-bit WAV 다운로드" class="flex items-center px-2.5 py-1.5 rounded-r-lg bg-gray-800 hover:bg-gray-700 text-xs font-semibold text-gray-300 border-t border-b border-r border-gray-700 transition">
+                    <svg class="w-3.5 h-3.5 mr-1 text-cyan-400" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M9 19V6l12-3v13M9 19c0 1.105-1.343 2-3 2s-3-.895-3-2 1.343-2 3-2 3 .895 3 2zm12-3c0 1.105-1.343 2-3 2s-3-.895-3-2 1.343-2 3-2 3 .895 3 2zM9 10l12-3"/></svg>
+                    🎹 반주(MR) WAV
+                </button>
+            </div>
+            <button id="btn-export-wav" class="hidden"></button>
+            <button id="btn-save-project" title="프로젝트 JSON 저장" class="p-1.5 rounded-lg text-gray-400 hover:text-white hover:bg-gray-800 transition border border-gray-800">
+                <svg class="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M8 7H5a2 2 0 00-2 2v9a2 2 0 002 2h14a2 2 0 002-2V9a2 2 0 00-2-2h-3m-1 4l-3 3m0 0l-3-3m3 3V4"/></svg>
+            </button>
+            <label title="프로젝트 불러오기" class="p-1.5 rounded-lg text-gray-400 hover:text-white hover:bg-gray-800 transition border border-gray-800 cursor-pointer">
+                <svg class="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M4 16v1a3 3 0 003 3h10a3 3 0 003-3v-1m-4-8l-4-4m0 0L8 8m4-4v12"/></svg>
+                <input id="input-load-project" type="file" accept=".json" class="hidden">
+            </label>
+        </div>
+    </header>
+
+    <!-- Main Workspace 3-Column Layout -->
+    <div class="flex-1 flex overflow-hidden min-h-0">
+
+        <!-- Left Sidebar: Lyric Input & AI Style Settings -->
+        <aside class="w-84 bg-studio-900 border-r border-gray-800 flex flex-col z-10 min-h-0 flex-shrink-0" style="width: 23rem;">
+            <!-- Korean Poetry 5 Pilot Presets Bar -->
+            <div class="px-3 py-2 bg-gradient-to-r from-purple-950/50 via-indigo-950/40 to-studio-950 border-b border-indigo-900/50 flex-shrink-0">
+                <div class="flex items-center justify-between mb-1.5">
+                    <span class="text-[11px] font-bold text-indigo-300 flex items-center">
+                        <span class="mr-1">🌟</span> 시 5편 파일럿 원클릭 체험
+                    </span>
+                    <span class="text-[9px] px-1.5 py-0.5 rounded bg-emerald-950/70 text-emerald-300 border border-emerald-800/60">저작권 검토</span>
+                </div>
+                <select id="select-poetry-pilot" class="w-full bg-studio-950 border border-indigo-700/60 rounded-lg px-2.5 py-1.5 text-xs text-white focus:outline-none focus:border-indigo-400">
+                    <option value="">-- 한국 대표 명시 5편 선택 --</option>
+                    <option value="pilot_seosi">윤동주 - 서시 (원문 낭독형 / 어쿠스틱)</option>
+                    <option value="pilot_azaleas">김소월 - 진달래꽃 (후렴 재해석형 / 발라드)</option>
+                    <option value="pilot_wilderness">이육사 - 광야 (한 편 완결형 / 모던록)</option>
+                    <option value="pilot_homesickness">정지용 - 향수 (낭독+음악 결합 / 포크)</option>
+                    <option value="pilot_natasha">백석 - 나와 나타샤와 흰 당나귀 (로파이 칠 / 보호기간 검토용)</option>
+                </select>
+            </div>
+
+            <!-- Start Mode Selector Bar (기획안 7.1) -->
+            <div class="flex items-center space-x-1 p-2 bg-studio-950 border-b border-gray-800 text-[11px] flex-shrink-0">
+                <button id="btn-mode-lyrics" class="flex-1 py-1.5 px-2 rounded bg-indigo-600 text-white font-semibold transition flex items-center justify-center space-x-1">
+                    <span>📝 가사로 시작</span>
+                </button>
+                <button id="btn-mode-auto" class="flex-1 py-1.5 px-2 rounded bg-gray-800 text-gray-300 hover:text-white transition flex items-center justify-center space-x-1">
+                    <span>⚡ 키워드 자동</span>
+                </button>
+                <button id="btn-mode-melody" class="flex-1 py-1.5 px-2 rounded bg-gray-800 text-gray-300 hover:text-white transition flex items-center justify-center space-x-1">
+                    <span>🎵 멜로디 업로드</span>
+                </button>
+            </div>
+
+            <!-- Scrollable Middle Section: Template, Lyrics, Mood Cards, Free Prompt, Detailed Settings -->
+            <div class="flex-1 min-h-0 overflow-y-auto p-3 space-y-3">
+                <!-- Song Structure Template Bar (시 전용 & 사용자 템플릿 지원) -->
+                <div class="border-b border-gray-800 pb-3 space-y-2">
+                    <div class="flex items-center justify-between">
+                        <label class="text-[11px] font-bold text-indigo-300 uppercase tracking-wider flex items-center">
+                            <span>곡 구조 템플릿</span>
+                        </label>
+                        <button id="btn-open-template-mgr" class="px-2 py-0.5 rounded bg-gray-800 hover:bg-gray-700 border border-gray-700 text-[10px] text-gray-300 hover:text-white transition">
+                            ⚙️ 템플릿 관리
+                        </button>
+                    </div>
+                    <select id="select-structure-template" class="w-full bg-studio-950 border border-gray-700 rounded-lg px-2.5 py-1.5 text-xs text-white focus:outline-none focus:border-indigo-500">
+                        <option value="">템플릿 로딩 중...</option>
+                    </select>
+                    <!-- Selected Structure Chips Display -->
+                    <div class="bg-gray-950/90 p-2 rounded-lg border border-gray-800/90 space-y-1.5">
+                        <div class="flex items-center justify-between text-[10px]">
+                            <span class="text-gray-400 font-medium">선택된 구조:</span>
+                            <div class="flex items-center space-x-1.5">
+                                <button id="btn-edit-structure" class="text-indigo-400 hover:text-indigo-300 font-semibold">[구조 편집]</button>
+                                <button id="btn-save-as-template" class="text-emerald-400 hover:text-emerald-300 font-semibold">[현재 구조 저장]</button>
+                            </div>
+                        </div>
+                        <div id="structure-chips-container" class="flex flex-wrap gap-1 text-[10px] font-mono">
+                            <!-- Populated dynamically -->
+                        </div>
+                    </div>
+                </div>
+
+                <!-- Lyrics Input Studio with Smoother Trigger -->
+                <div class="flex flex-col">
+                    <div class="flex items-center justify-between mb-1">
+                        <div class="flex items-center space-x-1.5">
+                            <label class="text-xs font-bold text-gray-200">1. 한국어 가사 입력</label>
+                            <span id="text-syllable-count" class="text-[10px] text-emerald-400 font-mono">총 0음절</span>
+                        </div>
+                        <!-- Lyric Smoother Button (기획안 6.2 & 7.3) -->
+                        <button id="btn-open-smoother" class="px-2 py-0.5 rounded bg-gradient-to-r from-purple-600 to-indigo-600 hover:from-purple-500 hover:to-indigo-500 text-[10px] font-bold text-white shadow transition flex items-center space-x-1">
+                            <svg class="w-3 h-3 text-yellow-300" fill="currentColor" viewBox="0 0 20 20"><path d="M17.414 2.586a2 2 0 00-2.828 0L7 10.172V13h2.828l7.586-7.586a2 2 0 000-2.828z"/></svg>
+                            <span>✨ 가사 다듬기</span>
+                        </button>
+                    </div>
+                    <textarea id="input-lyrics" rows="6" placeholder="가사를 입력하세요.&#10;예: [Verse 1]&#10;새벽 세 시 잠들지 못한 방&#10;작은 창가에 비친 달빛&#10;&#10;[Chorus]&#10;우리가 나눈 그 계절의 노래" class="w-full bg-studio-950 border border-gray-700 rounded-lg p-2 text-xs text-gray-100 placeholder-gray-500 focus:outline-none focus:border-indigo-500 font-sans leading-relaxed resize-none"></textarea>
+                </div>
+
+                <!-- Visual Mood & Style Cards (기획안 6.1) -->
+                <div>
+                    <div class="flex items-center justify-between mb-1">
+                        <label class="text-xs font-bold text-gray-200">2. 분위기 & 스타일 카드</label>
+                        <span class="text-[10px] text-gray-500">원클릭 설정</span>
+                    </div>
+                    <div class="grid grid-cols-2 gap-1.5" id="mood-cards-container">
+                        <!-- Mood Card 1: 새벽 감성 -->
+                        <div data-genre="acoustic_pop" data-mood="emotional" data-bpm="92" data-key="C" data-scale="major" class="mood-card cursor-pointer p-2 rounded-lg bg-studio-950 border border-indigo-500/80 ring-1 ring-indigo-500 text-left transition hover:border-indigo-400">
+                            <div class="flex items-center space-x-1.5 mb-0.5">
+                                <span class="text-sm">🌙</span>
+                                <span class="text-xs font-bold text-white">새벽 감성</span>
+                            </div>
+                            <div class="text-[10px] text-indigo-300">어쿠스틱 팝 · 92 BPM</div>
+                        </div>
+                        <!-- Mood Card 2: 청량 드라이브 -->
+                        <div data-genre="city_pop" data-mood="bright" data-bpm="116" data-key="F" data-scale="major" class="mood-card cursor-pointer p-2 rounded-lg bg-studio-950 border border-gray-700 text-left transition hover:border-gray-600">
+                            <div class="flex items-center space-x-1.5 mb-0.5">
+                                <span class="text-sm">☀️</span>
+                                <span class="text-xs font-bold text-white">청량 드라이브</span>
+                            </div>
+                            <div class="text-[10px] text-gray-400">시티팝 · 116 BPM</div>
+                        </div>
+                        <!-- Mood Card 3: 몽환적 노을 -->
+                        <div data-genre="lofi" data-mood="dreamy" data-bpm="80" data-key="G" data-scale="major" class="mood-card cursor-pointer p-2 rounded-lg bg-studio-950 border border-gray-700 text-left transition hover:border-gray-600">
+                            <div class="flex items-center space-x-1.5 mb-0.5">
+                                <span class="text-sm">☁️</span>
+                                <span class="text-xs font-bold text-white">몽환적 노을</span>
+                            </div>
+                            <div class="text-[10px] text-gray-400">로파이 칠 · 80 BPM</div>
+                        </div>
+                        <!-- Mood Card 4: 미드나잇 런 -->
+                        <div data-genre="synthwave" data-mood="tense" data-bpm="124" data-key="A" data-scale="minor" class="mood-card cursor-pointer p-2 rounded-lg bg-studio-950 border border-gray-700 text-left transition hover:border-gray-600">
+                            <div class="flex items-center space-x-1.5 mb-0.5">
+                                <span class="text-sm">🌌</span>
+                                <span class="text-xs font-bold text-white">미드나잇 런</span>
+                            </div>
+                            <div class="text-[10px] text-gray-400">신스웨이브 · 124 BPM</div>
+                        </div>
+                    </div>
+                </div>
+
+                <!-- 3단계: 자유 분위기·장면 프롬프트 (Free-form Scene & Emotion Prompt) -->
+                <div class="p-2.5 rounded-xl bg-studio-950 border border-indigo-900/60 space-y-2">
+                    <div class="flex items-center justify-between">
+                        <label class="text-xs font-bold text-indigo-300 flex items-center space-x-1">
+                            <span>✨ 분위기·장면 자유 프롬프트</span>
+                        </label>
+                        <span class="text-[9px] px-1.5 py-0.5 rounded bg-indigo-950 text-indigo-400 border border-indigo-800 font-semibold">Scene & Emotion</span>
+                    </div>
+                    <textarea id="input-free-prompt" rows="2" placeholder="분위기 또는 장면을 자유롭게 입력하세요.&#10;예: 비가 그친 오후, 젖은 아스팔트에 햇살이 번지고 조금 수줍은 첫사랑처럼 따뜻한 느낌" class="w-full bg-studio-900 border border-gray-700 rounded-lg p-2 text-xs text-gray-100 placeholder-gray-500 focus:outline-none focus:border-indigo-500 leading-relaxed resize-none"></textarea>
+                    
+                    <div class="flex items-center space-x-1.5">
+                        <input id="input-negative-prompt" type="text" placeholder="제외할 스타일 (예: 과도한 EDM, 랩 없음)" class="flex-1 bg-studio-900 border border-gray-800 rounded px-2 py-1 text-[11px] text-gray-200 placeholder-gray-600 focus:outline-none focus:border-gray-700">
+                        <button id="btn-parse-free-prompt" class="px-2.5 py-1 bg-indigo-600 hover:bg-indigo-500 text-white font-bold text-[11px] rounded transition shadow flex items-center space-x-1">
+                            <span>분석 & 적용</span>
+                        </button>
+                    </div>
+
+                    <!-- Prompt Analysis Result Preview (Hidden by default until analyzed) -->
+                    <div id="prompt-analysis-preview" class="hidden p-2 rounded-lg bg-gray-900/90 border border-indigo-800/40 text-[10px] space-y-1">
+                        <div class="flex items-center justify-between">
+                            <span class="text-indigo-300 font-bold" id="preview-analysis-summary">분석 완료</span>
+                            <span class="text-amber-400 font-mono font-bold" id="preview-analysis-bpm">96 BPM</span>
+                        </div>
+                        <div class="text-gray-300 flex flex-wrap gap-1" id="preview-analysis-tags"></div>
+                    </div>
+                </div>
+
+                <!-- 4단계: AI 가이드 보컬 (Guide Vocal Engine & Style Presets) -->
+                <div class="p-2.5 rounded-xl bg-gradient-to-r from-purple-950/40 via-pink-950/30 to-studio-950 border border-purple-900/60 space-y-2">
+                    <div class="flex items-center justify-between">
+                        <label class="text-xs font-bold text-pink-300 flex items-center space-x-1">
+                            <span>🎙️ AI 가이드 보컬 (Guide Vocal)</span>
+                        </label>
+                        <button id="btn-open-vocal-tuner" class="px-2 py-0.5 rounded bg-purple-800 hover:bg-purple-700 text-purple-200 text-[10px] font-semibold transition border border-purple-600 flex items-center space-x-1" title="나만의 보컬 스타일 프리셋 설정">
+                            <span>🎨 보컬 스타일 설정</span>
+                        </button>
+                    </div>
+                    <select id="select-vocal-preset" class="w-full bg-studio-900 border border-purple-700/60 rounded-lg px-2.5 py-1.5 text-xs text-purple-200 focus:outline-none focus:border-purple-400">
+                        <option value="">보컬 프리셋 로딩 중...</option>
+                    </select>
+                </div>
+
+                <!-- Detailed Settings Accordion -->
+                <div class="bg-studio-950 p-2 rounded-lg border border-gray-800 space-y-1.5 text-xs">
+                    <div class="grid grid-cols-2 gap-1.5">
+                        <div>
+                            <label class="block text-gray-400 mb-0.5">장르</label>
+                            <select id="select-genre" class="w-full bg-studio-900 border border-gray-700 rounded px-1.5 py-1 text-white focus:outline-none focus:border-indigo-500">
+                                <option value="acoustic_pop">어쿠스틱 팝</option>
+                                <option value="city_pop">시티팝 (City Pop)</option>
+                                <option value="ballad">감성 발라드</option>
+                                <option value="lofi">로파이 (Lofi Chill)</option>
+                                <option value="synthwave">신스웨이브</option>
+                            </select>
+                        </div>
+                        <div>
+                            <label class="block text-gray-400 mb-0.5">분위기</label>
+                            <select id="select-mood" class="w-full bg-studio-900 border border-gray-700 rounded px-1.5 py-1 text-white focus:outline-none focus:border-indigo-500">
+                                <option value="emotional">새벽 감성 / 슬픈</option>
+                                <option value="bright">밝고 청량한</option>
+                                <option value="dreamy">몽환적인 / 아련한</option>
+                                <option value="grand">웅장하고 벅찬</option>
+                                <option value="tense">긴장감 / 질주감</option>
+                            </select>
+                        </div>
+                    </div>
+
+                    <div class="grid grid-cols-3 gap-1.5">
+                        <div>
+                            <label class="block text-gray-400 mb-0.5">조성</label>
+                            <select id="select-key" class="w-full bg-studio-900 border border-gray-700 rounded px-1.5 py-1 text-white focus:outline-none focus:border-indigo-500 font-mono">
+                                <option value="C">C</option>
+                                <option value="D">D</option>
+                                <option value="E">E</option>
+                                <option value="F">F</option>
+                                <option value="G">G</option>
+                                <option value="A">A</option>
+                                <option value="Bb">Bb</option>
+                            </select>
+                        </div>
+                        <div>
+                            <label class="block text-gray-400 mb-0.5">스케일</label>
+                            <select id="select-scale" class="w-full bg-studio-900 border border-gray-700 rounded px-1.5 py-1 text-white focus:outline-none focus:border-indigo-500">
+                                <option value="major">Major (장조)</option>
+                                <option value="minor">Minor (단조)</option>
+                            </select>
+                        </div>
+                        <div>
+                            <label class="block text-gray-400 mb-0.5">보컬 음역</label>
+                            <select id="select-vocal-range" class="w-full bg-studio-900 border border-gray-700 rounded px-1.5 py-1 text-white focus:outline-none focus:border-indigo-500">
+                                <option value="female">여성 (C4~A5)</option>
+                                <option value="male">남성 (C3~A4)</option>
+                                <option value="neutral">중성 (F3~D5)</option>
+                            </select>
+                        </div>
+                    </div>
+                </div>
+            </div>
+
+            <!-- Pinned Bottom Action Footer: AI 전곡 초안 생성 (A/B/C) -->
+            <div class="p-3 bg-studio-950 border-t border-gray-800 flex-shrink-0 shadow-xl z-10">
+                <button id="btn-compose" class="w-full py-2.5 px-4 rounded-xl bg-gradient-to-r from-indigo-600 via-purple-600 to-pink-600 hover:from-indigo-500 hover:via-purple-500 hover:to-pink-500 text-white font-bold text-xs shadow-xl shadow-indigo-600/30 transition flex items-center justify-center space-x-2">
+                    <svg class="w-4 h-4 text-yellow-300 animate-pulse" fill="currentColor" viewBox="0 0 20 20">
+                        <path fill-rule="evenodd" d="M11.3 1.046A1 1 0 0112 2v5h4a1 1 0 01.82 1.573l-7 10A1 1 0 018 18v-5H4a1 1 0 01-.82-1.573l7-10a1 1 0 011.12-.38z" clip-rule="evenodd"/>
+                    </svg>
+                    <span>AI 전곡 초안 생성 (A/B/C)</span>
+                </button>
+            </div>
+        </aside>
+
+        <!-- Center Stage: Timeline & Piano Roll Editor -->
+        <main class="flex-1 flex flex-col bg-studio-950 overflow-hidden min-h-0">
+
+            <!-- Song Section Timeline (기획안 7.4) -->
+            <div class="bg-studio-900 border-b border-gray-800 p-2.5 flex-shrink-0">
+                <div class="flex items-center justify-between mb-1.5 text-xs">
+                    <div class="flex items-center space-x-2">
+                        <span class="font-bold text-gray-200">3. 곡 구조 타임라인</span>
+                        <span class="text-gray-500 text-[11px]">(구간을 클릭하여 선택 및 편집)</span>
+                    </div>
+                    <div id="text-selected-section-info" class="text-amber-400 font-medium">선택된 구간: Chorus (마디 9 ~ 16)</div>
+                </div>
+                <!-- Timeline Section Blocks Container -->
+                <div class="relative w-full h-11 bg-studio-950 rounded-lg p-0.5 border border-gray-800 flex items-center overflow-hidden">
+                    <div id="timeline-sections" class="w-full h-full flex space-x-1">
+                        <!-- Rendered dynamically -->
+                    </div>
+                    <!-- Playhead indicator line -->
+                    <div id="timeline-playhead-line" class="absolute top-0 bottom-0 w-1 bg-red-500 pointer-events-none transition-none shadow-md shadow-red-500" style="left: 0%;"></div>
+                </div>
+            </div>
+
+            <!-- Track Selector Tabs & Mixer Toolbar -->
+            <div class="bg-studio-900/60 border-b border-gray-800 px-4 py-2 flex items-center justify-between flex-shrink-0">
+                <!-- Track Selectors -->
+                <div class="flex items-center space-x-2">
+                    <button data-track="lead" class="track-tab flex items-center space-x-1.5 px-3 py-1.5 rounded-lg bg-gray-800 text-xs text-white border border-gray-700 ring-2 ring-indigo-400 font-bold transition">
+                        <span class="w-2.5 h-2.5 rounded-full bg-emerald-500"></span>
+                        <span>가이드 멜로디</span>
+                    </button>
+                    <button data-track="chords" class="track-tab flex items-center space-x-1.5 px-3 py-1.5 rounded-lg bg-gray-800 text-xs text-gray-300 border border-gray-700 hover:text-white transition">
+                        <span class="w-2.5 h-2.5 rounded-full bg-purple-500"></span>
+                        <span>코드 피아노</span>
+                    </button>
+                    <button data-track="bass" class="track-tab flex items-center space-x-1.5 px-3 py-1.5 rounded-lg bg-gray-800 text-xs text-gray-300 border border-gray-700 hover:text-white transition">
+                        <span class="w-2.5 h-2.5 rounded-full bg-blue-500"></span>
+                        <span>베이스</span>
+                    </button>
+                    <button data-track="drums" class="track-tab flex items-center space-x-1.5 px-3 py-1.5 rounded-lg bg-gray-800 text-xs text-gray-300 border border-gray-700 hover:text-white transition">
+                        <span class="w-2.5 h-2.5 rounded-full bg-amber-500"></span>
+                        <span>드럼</span>
+                    </button>
+                </div>
+
+                <!-- Ghost Tracks Toggle & Editor Tools -->
+                <div class="flex items-center space-x-4 text-xs text-gray-400">
+                    <label class="flex items-center space-x-1.5 cursor-pointer hover:text-gray-200">
+                        <input id="toggle-ghost-notes" type="checkbox" checked class="rounded bg-gray-800 border-gray-700 text-indigo-600 focus:ring-0">
+                        <span>다른 트랙 고스트 노트 표시</span>
+                    </label>
+                    <span class="text-gray-600">|</span>
+                    <span class="text-[11px] text-gray-500">노트 클릭: 생성/선택 | 더블클릭: 삭제 | 우측 드래그: 길이 조절</span>
+                </div>
+            </div>
+
+            <!-- Piano Roll Canvas Area (기획안 7.4) -->
+            <div id="piano-roll-container" class="flex-1 relative w-full h-full overflow-hidden bg-gray-950 min-h-0">
+                <canvas id="piano-roll-canvas" class="w-full h-full block cursor-crosshair"></canvas>
+            </div>
+
+            <!-- Bottom: Selective Re-generation & Single-Line Lyric Retune Panel (기획안 6.5) -->
+            <div class="bg-studio-900 border-t border-gray-800 p-2.5 flex flex-col space-y-2 flex-shrink-0">
+                <!-- Mode Switch Tabs -->
+                <div class="flex items-center justify-between">
+                    <div class="flex items-center space-x-2 text-xs">
+                        <span class="font-bold text-amber-400 flex items-center">
+                            <svg class="w-4 h-4 mr-1" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M13 10V3L4 14h7v7l9-11h-7z"/></svg>
+                            스마트 부분 편집
+                        </span>
+                        <div class="flex bg-gray-950 p-0.5 rounded border border-gray-800 text-[11px]">
+                            <button id="tab-mode-section" class="px-2.5 py-0.5 rounded bg-amber-600 text-white font-semibold">구간/트랙 부분 재생성</button>
+                            <button id="tab-mode-line" class="px-2.5 py-0.5 rounded text-gray-400 hover:text-white">가사 1줄 교체 & 멜로디 보정</button>
+                        </div>
+                    </div>
+                </div>
+
+                <!-- Subpanel 1: Section Regeneration Mode -->
+                <div id="panel-mode-section" class="flex items-center justify-between space-x-2">
+                    <div class="flex items-center space-x-2 flex-1">
+                        <!-- Target Section Selector -->
+                        <select id="select-regenerate-section" class="bg-studio-950 border border-gray-700 rounded-lg px-2.5 py-1.5 text-xs text-white focus:outline-none focus:border-amber-400"></select>
+
+                        <!-- Target Track Selector -->
+                        <select id="select-regenerate-track" class="bg-studio-950 border border-gray-700 rounded-lg px-2 py-1.5 text-xs text-white focus:outline-none focus:border-amber-400">
+                            <option value="all">모든 트랙</option>
+                            <option value="lead">가이드 멜로디만</option>
+                            <option value="chords">코드 진행만</option>
+                            <option value="bass">베이스만</option>
+                            <option value="drums">드럼만</option>
+                        </select>
+
+                        <!-- Quick Prompt Chips -->
+                        <div class="flex items-center space-x-1 overflow-x-auto">
+                            <button data-prompt="더 고조되게 에너지 넘치게" class="prompt-chip px-2 py-1 rounded bg-gray-800 hover:bg-gray-700 border border-gray-700 text-[11px] text-gray-300 hover:text-white whitespace-nowrap">🔥 더 고조되게</button>
+                            <button data-prompt="차분하고 담백하게 서정적으로" class="prompt-chip px-2 py-1 rounded bg-gray-800 hover:bg-gray-700 border border-gray-700 text-[11px] text-gray-300 hover:text-white whitespace-nowrap">🍃 차분하게</button>
+                            <button data-prompt="화음 리듬 다채롭고 그루비하게" class="prompt-chip px-2 py-1 rounded bg-gray-800 hover:bg-gray-700 border border-gray-700 text-[11px] text-gray-300 hover:text-white whitespace-nowrap">✨ 그루비하게</button>
+                            <button data-prompt="보컬 멜로디 음역대 상승" class="prompt-chip px-2 py-1 rounded bg-gray-800 hover:bg-gray-700 border border-gray-700 text-[11px] text-gray-300 hover:text-white whitespace-nowrap">🎵 고음역 상승</button>
+                        </div>
+
+                        <!-- Custom Prompt Input -->
+                        <input id="input-regenerate-prompt" type="text" placeholder="자연어 수정 요청 (예: 후렴 멜로디를 더 중독성 있게)" class="flex-1 bg-studio-950 border border-gray-700 rounded-lg px-3 py-1.5 text-xs text-white placeholder-gray-500 focus:outline-none focus:border-amber-400">
+                    </div>
+
+                    <button id="btn-regenerate-section" class="px-4 py-2 rounded-xl bg-amber-600 hover:bg-amber-500 text-white font-bold text-xs shadow-lg shadow-amber-900/30 transition flex items-center space-x-1.5 whitespace-nowrap">
+                        <svg class="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M4 4v5h.582m15.356 2A8.001 8.001 0 004.582 9m0 0H9m11 11v-5h-.581m0 0a8.003 8.003 0 01-15.357-2m15.357 2H15"/></svg>
+                        <span>이 구간만 재생성</span>
+                    </button>
+                </div>
+
+                <!-- Subpanel 2: Single-Line Lyric Retune Mode -->
+                <div id="panel-mode-line" class="hidden flex items-center justify-between space-x-2">
+                    <div class="flex items-center space-x-2 flex-1">
+                        <!-- Select Line within section -->
+                        <select id="select-tune-line" class="bg-studio-950 border border-gray-700 rounded-lg px-2.5 py-1.5 text-xs text-white focus:outline-none focus:border-indigo-400 max-w-[14rem]"></select>
+                        <input id="input-tune-new-text" type="text" placeholder="새로운 가사 문장 입력 (예: 너와 걷던 그 거리를 다시 걸으며)" class="flex-1 bg-studio-950 border border-gray-700 rounded-lg px-3 py-1.5 text-xs text-white placeholder-gray-500 focus:outline-none focus:border-indigo-400">
+                    </div>
+                    <button id="btn-tune-line" class="px-4 py-2 rounded-xl bg-indigo-600 hover:bg-indigo-500 text-white font-bold text-xs shadow-lg shadow-indigo-900/30 transition flex items-center space-x-1.5 whitespace-nowrap">
+                        <svg class="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M15.232 5.232l3.536 3.536m-2.036-5.036a2.5 2.5 0 113.536 3.536L6.5 21.036H3v-3.572L16.732 3.732z"/></svg>
+                        <span>이 줄만 멜로디 자동 보정</span>
+                    </button>
+                </div>
+            </div>
+        </main>
+
+        <!-- Right Sidebar: Chords & Lyrics Lead Sheet -->
+        <aside class="w-72 bg-studio-900 border-l border-gray-800 flex flex-col z-10 min-h-0 flex-shrink-0">
+            <div class="p-3 border-b border-gray-800 flex items-center justify-between flex-shrink-0">
+                <h3 class="text-xs font-bold text-gray-300 uppercase tracking-wider flex items-center">
+                    <svg class="w-4 h-4 mr-1.5 text-indigo-400" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M9 12h6m-6 4h6m2 5H7a2 2 0 01-2-2V5a2 2 0 012-2h5.586a1 1 0 01.707.293l5.414 5.414a1 1 0 01.293.707V19a2 2 0 01-2 2z"/></svg>
+                    리드시트 & 화음 진행
+                </h3>
+            </div>
+
+            <!-- Lead Sheet Content -->
+            <div id="leadsheet-content" class="p-4 flex-1 min-h-0 overflow-y-auto">
+                <div class="text-xs text-gray-500 italic text-center mt-8">곡을 생성하면 화음과 가사가 여기에 표시됩니다.</div>
+            </div>
+
+            <!-- Mixer Mini Strip -->
+            <div class="p-3 bg-studio-950 border-t border-gray-800 flex-shrink-0">
+                <div class="text-[11px] font-bold text-gray-400 uppercase tracking-wider mb-2">트랙 믹서</div>
+                <div class="space-y-2 text-xs">
+                    <!-- Vocal -->
+                    <div class="flex items-center justify-between">
+                        <span class="text-pink-400 font-bold text-[11px] w-14 flex items-center space-x-1">
+                            <span>🎤 보컬</span>
+                        </span>
+                        <div class="flex items-center space-x-1.5 flex-1 mx-2">
+                            <input id="vol-vocal" type="range" min="0" max="1" step="0.05" value="0.90" class="w-full h-1 bg-gray-700 rounded-lg appearance-none cursor-pointer accent-pink-500">
+                        </div>
+                        <div class="flex space-x-1">
+                            <button id="mute-vocal" class="px-1.5 py-0.5 rounded bg-gray-800 hover:bg-gray-700 text-[10px] text-gray-400 font-bold" title="보컬 음소거 (MR 모드)">M</button>
+                            <button id="solo-vocal" class="px-1.5 py-0.5 rounded bg-gray-800 hover:bg-gray-700 text-[10px] text-gray-400 font-bold" title="보컬 솔로 (아카펠라 모드)">S</button>
+                        </div>
+                    </div>
+                    <!-- Lead -->
+                    <div class="flex items-center justify-between">
+                        <span class="text-emerald-400 font-medium text-[11px] w-14">가이드</span>
+                        <div class="flex items-center space-x-1.5 flex-1 mx-2">
+                            <input id="vol-lead" type="range" min="0" max="1" step="0.05" value="0.70" class="w-full h-1 bg-gray-700 rounded-lg appearance-none cursor-pointer accent-emerald-500">
+                        </div>
+                        <div class="flex space-x-1">
+                            <button id="mute-lead" class="px-1.5 py-0.5 rounded bg-gray-800 hover:bg-gray-700 text-[10px] text-gray-400 font-bold">M</button>
+                            <button id="solo-lead" class="px-1.5 py-0.5 rounded bg-gray-800 hover:bg-gray-700 text-[10px] text-gray-400 font-bold">S</button>
+                        </div>
+                    </div>
+                    <!-- Chords -->
+                    <div class="flex items-center justify-between">
+                        <span class="text-purple-400 font-medium text-[11px] w-14">건반</span>
+                        <div class="flex items-center space-x-1.5 flex-1 mx-2">
+                            <input id="vol-chords" type="range" min="0" max="1" step="0.05" value="0.70" class="w-full h-1 bg-gray-700 rounded-lg appearance-none cursor-pointer accent-purple-500">
+                        </div>
+                        <div class="flex space-x-1">
+                            <button id="mute-chords" class="px-1.5 py-0.5 rounded bg-gray-800 hover:bg-gray-700 text-[10px] text-gray-400 font-bold">M</button>
+                            <button id="solo-chords" class="px-1.5 py-0.5 rounded bg-gray-800 hover:bg-gray-700 text-[10px] text-gray-400 font-bold">S</button>
+                        </div>
+                    </div>
+                    <!-- Bass -->
+                    <div class="flex items-center justify-between">
+                        <span class="text-blue-400 font-medium text-[11px] w-14">베이스</span>
+                        <div class="flex items-center space-x-1.5 flex-1 mx-2">
+                            <input id="vol-bass" type="range" min="0" max="1" step="0.05" value="0.80" class="w-full h-1 bg-gray-700 rounded-lg appearance-none cursor-pointer accent-blue-500">
+                        </div>
+                        <div class="flex space-x-1">
+                            <button id="mute-bass" class="px-1.5 py-0.5 rounded bg-gray-800 hover:bg-gray-700 text-[10px] text-gray-400 font-bold">M</button>
+                            <button id="solo-bass" class="px-1.5 py-0.5 rounded bg-gray-800 hover:bg-gray-700 text-[10px] text-gray-400 font-bold">S</button>
+                        </div>
+                    </div>
+                    <!-- Drums -->
+                    <div class="flex items-center justify-between">
+                        <span class="text-amber-400 font-medium text-[11px] w-14">드럼</span>
+                        <div class="flex items-center space-x-1.5 flex-1 mx-2">
+                            <input id="vol-drums" type="range" min="0" max="1" step="0.05" value="0.85" class="w-full h-1 bg-gray-700 rounded-lg appearance-none cursor-pointer accent-amber-500">
+                        </div>
+                        <div class="flex space-x-1">
+                            <button id="mute-drums" class="px-1.5 py-0.5 rounded bg-gray-800 hover:bg-gray-700 text-[10px] text-gray-400 font-bold">M</button>
+                            <button id="solo-drums" class="px-1.5 py-0.5 rounded bg-gray-800 hover:bg-gray-700 text-[10px] text-gray-400 font-bold">S</button>
+                        </div>
+                    </div>
+                </div>
+            </div>
+        </aside>
+
+    </div>
+
+    <!-- ========================================================================= -->
+    <!-- MODAL 1: Lyric Smoother (가사 매끄럽게 다듬기 - 기획안 4.1, 6.2, 7.3)       -->
+    <!-- ========================================================================= -->
+    <div id="modal-smoother" class="hidden fixed inset-0 z-50 flex items-center justify-center bg-black/80 backdrop-blur-sm p-4">
+        <div class="bg-studio-900 border border-gray-700 rounded-2xl w-full max-w-4xl max-h-[88vh] flex flex-col shadow-2xl overflow-hidden">
+            <!-- Modal Header -->
+            <div class="p-4 border-b border-gray-800 flex items-center justify-between bg-studio-950">
+                <div class="flex items-center space-x-2">
+                    <span class="w-8 h-8 rounded-lg bg-gradient-to-tr from-purple-500 to-indigo-500 flex items-center justify-center text-white font-bold">✨</span>
+                    <div>
+                        <h2 class="text-sm font-bold text-white flex items-center">
+                            Lyric Smoother <span class="text-indigo-400 ml-1.5 font-normal text-xs">(가사 매끄럽게 다듬기)</span>
+                        </h2>
+                        <p class="text-[11px] text-gray-400">규칙 기반 분석(음절 과다/과소, 발음 곤란, 호흡 불균형)을 통해 3가지 대안을 제시합니다.</p>
+                    </div>
+                </div>
+                <button id="btn-close-smoother" class="text-gray-400 hover:text-white p-1">✕</button>
+            </div>
+
+            <!-- Top Action Bar: Tabs & Status Badge -->
+            <div class="px-5 py-2.5 bg-studio-900 border-b border-gray-800 flex items-center justify-between">
+                <div class="flex space-x-1.5 text-xs" id="smoother-tabs">
+                    <button data-type="original_kept" class="smoother-tab px-3 py-1.5 rounded-lg bg-indigo-600 text-white font-semibold transition">
+                        원문 유지형 <span class="text-[10px] opacity-80">(조사/어미 축약)</span>
+                    </button>
+                    <button data-type="rhythm_focused" class="smoother-tab px-3 py-1.5 rounded-lg bg-gray-800 text-gray-300 hover:text-white transition">
+                        리듬 우선형 <span class="text-[10px] opacity-80">(8~10음절 4/4박자)</span>
+                    </button>
+                    <button data-type="expressive" class="smoother-tab px-3 py-1.5 rounded-lg bg-gray-800 text-gray-300 hover:text-white transition">
+                        표현 강화형 <span class="text-[10px] opacity-80">(감각적 시어·라임)</span>
+                    </button>
+                </div>
+                <div class="text-[11px] font-bold text-amber-400 flex items-center space-x-1.5" id="smoother-issue-badge">
+                    <span class="w-2 h-2 rounded-full bg-amber-400 animate-ping"></span>
+                    <span>분석 완료</span>
+                </div>
+            </div>
+
+            <!-- Modal Body: Split / Card Proposal List -->
+            <div id="smoother-lines-list" class="p-5 flex-1 overflow-y-auto space-y-3 bg-gray-950/70">
+                <!-- Populated dynamically -->
+            </div>
+
+            <!-- Modal Footer (기획안 4.1) -->
+            <div class="p-3.5 bg-studio-950 border-t border-gray-800 flex items-center justify-between">
+                <button id="btn-smoother-revert" class="px-3.5 py-2 rounded-lg bg-gray-800 hover:bg-gray-700 text-xs text-gray-300 transition">
+                    원문 복원
+                </button>
+                <div class="flex items-center space-x-2">
+                    <button id="btn-smoother-cancel" class="px-3.5 py-2 rounded-lg bg-gray-800 hover:bg-gray-700 text-xs text-gray-300 transition">닫기</button>
+                    <button id="btn-smoother-resync" title="가사를 적용하고 멜로디 노트 타이밍/길이를 새 음절 수에 맞게 자동 재정렬합니다" class="px-4 py-2 rounded-xl bg-emerald-600 hover:bg-emerald-500 text-white font-bold text-xs shadow-lg transition flex items-center space-x-1">
+                        <span>🔄 가사 적용 & 멜로디 재싱크</span>
+                    </button>
+                    <button id="btn-smoother-apply" class="px-4 py-2 rounded-xl bg-gradient-to-r from-indigo-600 via-purple-600 to-pink-600 hover:from-indigo-500 text-white font-bold text-xs shadow-lg transition">
+                        가사만 적용
+                    </button>
+                </div>
+            </div>
+        </div>
+    </div>
+
+    <!-- ========================================================================= -->
+    <!-- MODAL 2: Keyword Auto Generation (키워드 자동 생성 - 기획안 4.2, 6.4)         -->
+    <!-- ========================================================================= -->
+    <div id="modal-auto" class="hidden fixed inset-0 z-50 flex items-center justify-center bg-black/80 backdrop-blur-sm p-4">
+        <div class="bg-studio-900 border border-gray-700 rounded-2xl w-full max-w-xl shadow-2xl overflow-hidden flex flex-col">
+            <!-- Modal Header -->
+            <div class="p-4 border-b border-gray-800 flex items-center justify-between bg-studio-950">
+                <div class="flex items-center space-x-2">
+                    <span class="w-8 h-8 rounded-lg bg-amber-500/20 text-amber-400 flex items-center justify-center font-bold">⚡</span>
+                    <div>
+                        <h2 class="text-sm font-bold text-white">Auto Generator (키워드 자동 생성)</h2>
+                        <p class="text-[11px] text-gray-400">분위기, 장르, BPM 키워드를 입력해 곡 초안과 가사를 즉시 완성합니다.</p>
+                    </div>
+                </div>
+                <button id="btn-close-auto" class="text-gray-400 hover:text-white p-1">✕</button>
+            </div>
+
+            <div class="p-4 space-y-3.5 overflow-y-auto max-h-[75vh]">
+                <!-- Input Box -->
+                <div>
+                    <div class="flex items-center justify-between mb-1.5">
+                        <label class="text-xs font-bold text-gray-300">키워드 입력</label>
+                        <span class="text-[10px] text-gray-500">쉼표(,)로 구분</span>
+                    </div>
+                    <div class="flex space-x-2">
+                        <input id="input-auto-keywords" type="text" value="여름밤 드라이브, 청량한 신스팝, 110 BPM, 여성 보컬" placeholder="예: 여름밤 드라이브, 청량한 신스팝, 110 BPM, 여성 보컬" class="flex-1 bg-studio-950 border border-gray-700 rounded-xl p-2.5 text-xs text-white placeholder-gray-500 focus:outline-none focus:border-amber-400">
+                        <button id="btn-run-auto-gen" class="px-4 py-2 bg-amber-600 hover:bg-amber-500 text-white font-bold text-xs rounded-xl shadow transition">
+                            생성
+                        </button>
+                    </div>
+                </div>
+
+                <!-- Example Chips -->
+                <div>
+                    <span class="text-[10px] text-gray-400 block mb-1">예시 키워드 칩:</span>
+                    <div class="flex flex-wrap gap-1.5">
+                        <button data-kw="여름밤 드라이브, 청량한 신스팝, 110 BPM, 여성 보컬" class="kw-preset-chip px-2.5 py-1 rounded bg-gray-800 hover:bg-gray-700 border border-gray-700 text-[11px] text-gray-300 hover:text-white">🚗 여름밤 드라이브 (110 BPM)</button>
+                        <button data-kw="새벽 세 시 잠들지 못한 방, 쓸쓸한 어쿠스틱 발라드, 75 BPM" class="kw-preset-chip px-2.5 py-1 rounded bg-gray-800 hover:bg-gray-700 border border-gray-700 text-[11px] text-gray-300 hover:text-white">🌙 새벽 이별 (발라드 75 BPM)</button>
+                        <button data-kw="비 내리는 창가 카페, 나른한 로파이 칠, 80 BPM" class="kw-preset-chip px-2.5 py-1 rounded bg-gray-800 hover:bg-gray-700 border border-gray-700 text-[11px] text-gray-300 hover:text-white">☕ 비 내리는 카페 (로파이 80 BPM)</button>
+                        <button data-kw="질주하는 밤의 도로, 미드나잇 러너, 신스웨이브 124 BPM" class="kw-preset-chip px-2.5 py-1 rounded bg-gray-800 hover:bg-gray-700 border border-gray-700 text-[11px] text-gray-300 hover:text-white">⚡ 미드나잇 러너 (신스 124 BPM)</button>
+                    </div>
+                </div>
+
+                <!-- Result Preview Section (기획안 4.2) -->
+                <div id="auto-preview-container" class="border border-gray-700 rounded-xl p-3 bg-studio-950 space-y-2.5">
+                    <div class="flex items-center justify-between border-b border-gray-800 pb-1.5">
+                        <span class="text-xs font-bold text-indigo-400">결과 미리보기 (Preview)</span>
+                        <span id="preview-chosen-genre" class="text-[10px] px-2 py-0.5 rounded bg-indigo-950 text-indigo-300 border border-indigo-800">Synth-pop · 110 BPM</span>
+                    </div>
+
+                    <!-- Title Candidates -->
+                    <div>
+                        <span class="text-[10px] text-gray-400 block mb-1">제목 후보 3개:</span>
+                        <div id="preview-titles" class="flex flex-wrap gap-1.5 text-xs font-mono">
+                            <span class="px-2 py-0.5 rounded bg-gray-800 text-amber-300 border border-gray-700">Summer Drive</span>
+                            <span class="px-2 py-0.5 rounded bg-gray-800 text-gray-300 border border-gray-700">Neon Night</span>
+                            <span class="px-2 py-0.5 rounded bg-gray-800 text-gray-300 border border-gray-700">City Breeze</span>
+                        </div>
+                    </div>
+
+                    <!-- Settings Badges -->
+                    <div class="grid grid-cols-4 gap-1 text-[11px] text-center">
+                        <div class="p-1 rounded bg-gray-900 border border-gray-800"><span class="text-gray-500 block text-[9px]">분위기</span><span id="preview-mood" class="text-white font-bold">몽환적</span></div>
+                        <div class="p-1 rounded bg-gray-900 border border-gray-800"><span class="text-gray-500 block text-[9px]">템포</span><span id="preview-bpm" class="text-amber-400 font-bold">110 BPM</span></div>
+                        <div class="p-1 rounded bg-gray-900 border border-gray-800"><span class="text-gray-500 block text-[9px]">보컬</span><span id="preview-vocal" class="text-emerald-400 font-bold">여성</span></div>
+                        <div class="p-1 rounded bg-gray-900 border border-gray-800"><span class="text-gray-500 block text-[9px]">악기</span><span id="preview-inst" class="text-purple-400 font-bold truncate">신스, 808</span></div>
+                    </div>
+
+                    <!-- Lyrics Preview -->
+                    <div>
+                        <span class="text-[10px] text-gray-400 block mb-1">생성된 가사 초안 ([Intro]-[Verse]-[Chorus]-[Outro]):</span>
+                        <pre id="preview-lyrics-text" class="p-2 rounded bg-gray-900 text-[11px] text-gray-200 font-sans max-h-32 overflow-y-auto leading-relaxed whitespace-pre-wrap">[Intro]
+네온 사인이 번져가는 밤
+
+[Verse 1]
+창가에 기대어 널 기다려
+여름 바람이 살며시 스쳐가
+
+[Chorus]
+달려가 저 끝까지 멈추지 마
+우리만의 찬란한 드라이브
+
+[Outro]
+아침이 오기 전까지 영원히</pre>
+                    </div>
+                </div>
+            </div>
+
+            <!-- Modal Footer (기획안 4.2) -->
+            <div class="p-3 bg-studio-950 border-t border-gray-800 flex items-center justify-between">
+                <button id="btn-cancel-auto" class="px-3.5 py-1.5 rounded-lg bg-gray-800 hover:bg-gray-700 text-xs text-gray-300 transition">닫기</button>
+                <button id="btn-apply-auto" class="px-4 py-2 rounded-xl bg-amber-600 hover:bg-amber-500 text-white font-bold text-xs shadow-lg transition flex items-center space-x-1.5">
+                    <span>에디터에 적용</span>
+                </button>
+            </div>
+        </div>
+    </div>
+
+    <!-- ========================================================================= -->
+    <!-- MODAL 3: 곡 구조 편집 모달 (Structure Editor)                              -->
+    <!-- ========================================================================= -->
+    <div id="modal-structure-editor" class="hidden fixed inset-0 z-50 flex items-center justify-center bg-black/80 backdrop-blur-sm p-4">
+        <div class="bg-studio-900 border border-gray-700 rounded-2xl w-full max-w-3xl max-h-[85vh] flex flex-col shadow-2xl overflow-hidden">
+            <div class="p-4 border-b border-gray-800 flex items-center justify-between bg-studio-950">
+                <div class="flex items-center space-x-2">
+                    <span class="w-8 h-8 rounded-lg bg-indigo-600/20 text-indigo-400 flex items-center justify-center font-bold">🎼</span>
+                    <div>
+                        <h2 class="text-sm font-bold text-white">곡 구조 편집기 (Song Structure Editor)</h2>
+                        <p class="text-[11px] text-gray-400">섹션을 추가·삭제하거나 마디 수, 에너지 레벨(1~10), 가사 모드를 자유롭게 설계합니다.</p>
+                    </div>
+                </div>
+                <button id="btn-close-struct-editor" class="text-gray-400 hover:text-white p-1">✕</button>
+            </div>
+
+            <!-- Editor Body: List of Sections -->
+            <div class="p-4 flex-1 overflow-y-auto space-y-2 bg-studio-950/70" id="struct-editor-section-list">
+                <!-- Dynamically populated rows -->
+            </div>
+
+            <!-- Footer Toolbar -->
+            <div class="p-3.5 bg-studio-950 border-t border-gray-800 flex items-center justify-between">
+                <button id="btn-struct-add-section" class="px-3 py-1.5 rounded-lg bg-gray-800 hover:bg-gray-700 text-xs text-indigo-300 font-semibold border border-indigo-900 flex items-center space-x-1">
+                    <span>+ 섹션 추가</span>
+                </button>
+                <div class="flex items-center space-x-2">
+                    <button id="btn-struct-save-as-custom" class="px-3.5 py-1.5 rounded-lg bg-gray-800 hover:bg-gray-700 text-xs text-gray-300 transition">
+                        내 템플릿으로 저장
+                    </button>
+                    <button id="btn-struct-apply" class="px-4 py-1.5 rounded-xl bg-indigo-600 hover:bg-indigo-500 text-white font-bold text-xs shadow-lg transition">
+                        현재 곡에 구조 적용
+                    </button>
+                </div>
+            </div>
+        </div>
+    </div>
+
+    <!-- ========================================================================= -->
+    <!-- MODAL 4: 템플릿 보관함 & 관리자 (Template Manager)                         -->
+    <!-- ========================================================================= -->
+    <div id="modal-template-manager" class="hidden fixed inset-0 z-50 flex items-center justify-center bg-black/80 backdrop-blur-sm p-4">
+        <div class="bg-studio-900 border border-gray-700 rounded-2xl w-full max-w-2xl max-h-[85vh] flex flex-col shadow-2xl overflow-hidden">
+            <div class="p-4 border-b border-gray-800 flex items-center justify-between bg-studio-950">
+                <div class="flex items-center space-x-2">
+                    <span class="w-8 h-8 rounded-lg bg-purple-600/20 text-purple-400 flex items-center justify-center font-bold">📂</span>
+                    <div>
+                        <h2 class="text-sm font-bold text-white">곡 구조 템플릿 보관함</h2>
+                        <p class="text-[11px] text-gray-400">시 전용 템플릿 및 내가 만든 곡 구조를 불러오거나 복제/관리합니다.</p>
+                    </div>
+                </div>
+                <button id="btn-close-template-mgr" class="text-gray-400 hover:text-white p-1">✕</button>
+            </div>
+
+            <!-- Category Filter Tabs -->
+            <div class="px-4 py-2 bg-studio-900 border-b border-gray-800 flex items-center space-x-2 text-xs">
+                <button data-cat="all" class="tpl-filter-tab px-3 py-1 rounded-md bg-indigo-600 text-white font-semibold">전체</button>
+                <button data-cat="poetry" class="tpl-filter-tab px-3 py-1 rounded-md bg-gray-800 text-gray-400 hover:text-white">시 전용 (4종)</button>
+                <button data-cat="general" class="tpl-filter-tab px-3 py-1 rounded-md bg-gray-800 text-gray-400 hover:text-white">대중음악 표준</button>
+                <button data-cat="user" class="tpl-filter-tab px-3 py-1 rounded-md bg-gray-800 text-gray-400 hover:text-white">내가 만든 템플릿</button>
+            </div>
+
+            <!-- Template Card List -->
+            <div class="p-4 flex-1 overflow-y-auto space-y-2.5 bg-studio-950/70" id="template-manager-list">
+                <!-- Dynamically populated -->
+            </div>
+
+            <!-- Modal Footer -->
+            <div class="p-3 bg-studio-950 border-t border-gray-800 flex items-center justify-between text-xs">
+                <div class="flex items-center space-x-2">
+                    <button id="btn-export-tpl-json" class="px-3 py-1.5 rounded-lg bg-gray-800 hover:bg-gray-700 text-gray-300">JSON 내보내기</button>
+                    <label class="px-3 py-1.5 rounded-lg bg-gray-800 hover:bg-gray-700 text-gray-300 cursor-pointer">
+                        JSON 불러오기
+                        <input id="input-import-tpl-json" type="file" accept=".json" class="hidden">
+                    </label>
+                </div>
+                <button id="btn-cancel-tpl-mgr" class="px-4 py-1.5 rounded-lg bg-gray-800 text-gray-300 hover:text-white">닫기</button>
+            </div>
+        </div>
+    </div>
+
+    <!-- ========================================================================= -->
+    <!-- MODAL 5: 시 권리 상태 체크리스트 & 유튜브 종합 패키지 모달                -->
+    <!-- ========================================================================= -->
+    <div id="modal-poetry-metadata" class="hidden fixed inset-0 z-50 flex items-center justify-center bg-black/80 backdrop-blur-sm p-4">
+        <div class="bg-studio-900 border border-gray-700 rounded-2xl w-full max-w-3xl max-h-[90vh] flex flex-col shadow-2xl overflow-hidden">
+            <!-- Modal Header -->
+            <div class="p-4 border-b border-gray-800 flex items-center justify-between bg-studio-950">
+                <div class="flex items-center space-x-2">
+                    <span class="w-8 h-8 rounded-lg bg-indigo-600/20 text-indigo-400 flex items-center justify-center font-bold text-base">⚖️</span>
+                    <div>
+                        <h2 class="text-sm font-bold text-white flex items-center">
+                            시 권리 상태 체크리스트 & 유튜브 종합 패키지
+                        </h2>
+                        <p class="text-[11px] text-gray-400">저작재산권 보호기간과 출처를 확인하고, 설명란·16:9 자막·Shorts·썸네일 문구를 생성합니다.</p>
+                    </div>
+                </div>
+                <button id="btn-close-poetry-meta" class="text-gray-400 hover:text-white p-1">✕</button>
+            </div>
+
+            <!-- Modal Body (Scrollable) -->
+            <div class="p-5 space-y-4 overflow-y-auto text-xs">
+
+                <!-- 1. 저작권 확인 상태 카드 & 신호등 배지 -->
+                <div class="p-3.5 rounded-xl bg-studio-950 border border-gray-800 space-y-3">
+                    <div class="flex items-center justify-between">
+                        <span class="font-bold text-gray-200 flex items-center">
+                            <span class="mr-1.5">🛡️</span> 저작권 확인 상태 (Checklist & Risk)
+                        </span>
+                        <!-- Dynamic Status Badge -->
+                        <div id="badge-rights-status" class="px-2.5 py-1 rounded-lg text-xs font-bold flex items-center space-x-1.5 bg-emerald-950 text-emerald-300 border border-emerald-700">
+                            <span class="w-2 h-2 rounded-full bg-emerald-400"></span>
+                            <span id="badge-rights-text">초록색 권리 검토 완료</span>
+                        </div>
+                    </div>
+
+                    <!-- Risk Guidance Note -->
+                    <div id="box-rights-guidance" class="p-2.5 rounded-lg bg-gray-900/90 border border-gray-800 text-[11px] text-gray-300 leading-relaxed">
+                        <span id="text-rights-guidance">저작재산권 보호기간(사망 후 70년 경과) 및 퍼블릭 도메인이 확인되어 크레딧 명시 후 공개 배포가 가능합니다.</span>
+                    </div>
+
+                    <!-- Checklist Inputs Grid -->
+                    <div class="grid grid-cols-3 gap-2.5 pt-1">
+                        <div>
+                            <label class="block text-gray-400 mb-1 font-medium">원문 출처</label>
+                            <input id="input-meta-source" type="text" placeholder="예: 직접 입력 / 국립중앙도서관" value="공유마당 만료저작물 / 국립중앙도서관" class="w-full bg-studio-900 border border-gray-700 rounded-lg p-2 text-white focus:outline-none focus:border-indigo-400 text-xs">
+                        </div>
+                        <div>
+                            <label class="block text-gray-400 mb-1 font-medium">시인 사망 연도</label>
+                            <input id="input-meta-death-year" type="number" placeholder="예: 1945" value="1945" class="w-full bg-studio-900 border border-gray-700 rounded-lg p-2 text-white focus:outline-none focus:border-indigo-400 text-xs font-mono">
+                        </div>
+                        <div>
+                            <label class="block text-gray-400 mb-1 font-medium">원문 사용 범위</label>
+                            <select id="select-meta-usage-scope" class="w-full bg-studio-900 border border-gray-700 rounded-lg p-2 text-white focus:outline-none focus:border-indigo-400 text-xs">
+                                <option value="full" selected>전문 (Full Poem)</option>
+                                <option value="excerpt">일부 인용 (Excerpt)</option>
+                                <option value="adaptation">현대어 각색 (Adaptation)</option>
+                            </select>
+                        </div>
+                        <div>
+                            <label class="block text-gray-400 mb-1 font-medium">이용 허락 여부</label>
+                            <select id="select-meta-permission" class="w-full bg-studio-900 border border-gray-700 rounded-lg p-2 text-white focus:outline-none focus:border-indigo-400 text-xs">
+                                <option value="verified_pd" selected>퍼블릭 도메인 확인</option>
+                                <option value="permission_held">허락 보유 (Licensed)</option>
+                                <option value="unverified">미확인 (Unverified)</option>
+                            </select>
+                        </div>
+                        <div>
+                            <label class="block text-gray-400 mb-1 font-medium">출판·편집본 사용 여부</label>
+                            <select id="select-meta-published" class="w-full bg-studio-900 border border-gray-700 rounded-lg p-2 text-white focus:outline-none focus:border-indigo-400 text-xs">
+                                <option value="no" selected>아니오 (원전 원문 사용)</option>
+                                <option value="yes">예 (현대 출판본·해설서)</option>
+                            </select>
+                        </div>
+                        <div>
+                            <label class="block text-gray-400 mb-1 font-medium">유튜브 공개 여부</label>
+                            <select id="select-meta-visibility" class="w-full bg-studio-900 border border-gray-700 rounded-lg p-2 text-white focus:outline-none focus:border-indigo-400 text-xs">
+                                <option value="public" selected>공개 (Public)</option>
+                                <option value="scheduled">공개 예정 (Scheduled)</option>
+                                <option value="private_draft">비공개 초안 (Private Draft)</option>
+                            </select>
+                        </div>
+                    </div>
+
+                    <!-- Full Poem Inclusion Checkbox -->
+                    <div class="flex items-center justify-between pt-1 border-t border-gray-800/80">
+                        <label class="flex items-center space-x-2 text-gray-300 cursor-pointer select-none">
+                            <input id="chk-meta-full-poem" type="checkbox" checked class="rounded bg-gray-800 border-gray-700 text-indigo-600 focus:ring-0">
+                            <span class="font-medium">유튜브 설명란에 시 원문 전문 싣기</span>
+                        </label>
+                        <span id="label-full-poem-status" class="text-[10px] text-emerald-400">권리 확인 완료 상태로 포함 권장</span>
+                    </div>
+                </div>
+
+                <!-- 2. 시 기본 메타데이터 -->
+                <div class="p-3.5 rounded-xl bg-studio-950 border border-gray-800 space-y-3">
+                    <span class="font-bold text-gray-200 flex items-center">
+                        <span class="mr-1.5">📖</span> 시 작품 기본 정보
+                    </span>
+                    <div class="grid grid-cols-2 gap-2.5">
+                        <div>
+                            <label class="block text-gray-400 mb-1 font-medium">원작 시 제목</label>
+                            <input id="input-poem-title" type="text" placeholder="예: 서시" value="서시" class="w-full bg-studio-900 border border-gray-700 rounded-lg p-2 text-white focus:outline-none focus:border-indigo-400 text-xs">
+                        </div>
+                        <div>
+                            <label class="block text-gray-400 mb-1 font-medium">시인 이름</label>
+                            <input id="input-poet-name" type="text" placeholder="예: 윤동주" value="윤동주" class="w-full bg-studio-900 border border-gray-700 rounded-lg p-2 text-white focus:outline-none focus:border-indigo-400 text-xs">
+                        </div>
+                        <div>
+                            <label class="block text-gray-400 mb-1 font-medium">발표 연도 / 시집</label>
+                            <input id="input-poem-origin" type="text" placeholder="예: 1941년 <하늘과 바람과 별과 시>" value="1941년 <하늘과 바람과 별과 시>" class="w-full bg-studio-900 border border-gray-700 rounded-lg p-2 text-white focus:outline-none focus:border-indigo-400 text-xs">
+                        </div>
+                        <div>
+                            <label class="block text-gray-400 mb-1 font-medium">각색 / 제작자 크레딧</label>
+                            <input id="input-poem-adapted-by" type="text" placeholder="예: LyricFlow AI Creator" value="LyricFlow AI Creator" class="w-full bg-studio-900 border border-gray-700 rounded-lg p-2 text-white focus:outline-none focus:border-indigo-400 text-xs">
+                        </div>
+                    </div>
+                    <div>
+                        <label class="block text-gray-400 mb-1 font-medium">작품 시대적 배경 및 해설</label>
+                        <textarea id="input-poem-background" rows="2" placeholder="작품의 문학적 배경이나 감상 포인트를 입력하세요." class="w-full bg-studio-900 border border-gray-700 rounded-lg p-2 text-white focus:outline-none focus:border-indigo-400 text-xs leading-relaxed resize-none">암울한 일제강점기 속에서도 부끄러움 없는 순결한 양심을 지키고자 했던 청년 윤동주의 성찰과 별빛 같은 희망을 담은 대표작입니다.</textarea>
+                    </div>
+                </div>
+
+                <!-- 3. 유튜브 게시 자료 종합 패키지 (5 Tabs) -->
+                <div class="p-3.5 rounded-xl bg-studio-950 border border-gray-800 space-y-3">
+                    <div class="flex items-center justify-between border-b border-gray-800 pb-2">
+                        <span class="font-bold text-gray-200 flex items-center">
+                            <span class="mr-1.5">🚀</span> 유튜브 게시 자료 종합 패키지
+                        </span>
+                        <div class="flex space-x-1" id="youtube-package-tabs">
+                            <button data-tab="desc" class="yt-pkg-tab px-2.5 py-1 rounded bg-indigo-600 text-white font-semibold text-[11px]">📋 설명란</button>
+                            <button data-tab="subtitles" class="yt-pkg-tab px-2.5 py-1 rounded bg-gray-800 text-gray-300 hover:text-white text-[11px]">⏱️ 16:9 자막</button>
+                            <button data-tab="shorts" class="yt-pkg-tab px-2.5 py-1 rounded bg-gray-800 text-gray-300 hover:text-white text-[11px]">📱 Shorts 클립</button>
+                            <button data-tab="thumbnails" class="yt-pkg-tab px-2.5 py-1 rounded bg-gray-800 text-gray-300 hover:text-white text-[11px]">🎨 썸네일 카피</button>
+                            <button data-tab="comments" class="yt-pkg-tab px-2.5 py-1 rounded bg-gray-800 text-gray-300 hover:text-white text-[11px]">💬 고정댓글</button>
+                        </div>
+                    </div>
+
+                    <!-- Panel 1: 설명란 & 크레딧 -->
+                    <div id="yt-panel-desc" class="yt-pkg-panel space-y-2">
+                        <div class="flex justify-end">
+                            <button id="btn-copy-youtube-credit" class="px-2.5 py-1 rounded bg-indigo-600 hover:bg-indigo-500 text-[11px] font-bold text-white transition">
+                                📋 설명란 텍스트 복사
+                            </button>
+                        </div>
+                        <textarea id="output-youtube-credit" rows="7" readonly class="w-full bg-studio-900 border border-gray-800 rounded-lg p-2.5 font-mono text-[11px] text-gray-300 leading-relaxed resize-none"></textarea>
+                    </div>
+
+                    <!-- Panel 2: 16:9 영상용 시 자막 타임라인 -->
+                    <div id="yt-panel-subtitles" class="yt-pkg-panel hidden space-y-2">
+                        <div class="flex items-center justify-between">
+                            <span class="text-[11px] text-gray-400">영상 편집기(프리미어/Vrew) 또는 유튜브 자막용 타임스탬프</span>
+                            <button id="btn-copy-youtube-subtitles" class="px-2.5 py-1 rounded bg-indigo-600 hover:bg-indigo-500 text-[11px] font-bold text-white transition">
+                                📋 자막 타임라인 복사
+                            </button>
+                        </div>
+                        <textarea id="output-youtube-subtitles" rows="7" readonly class="w-full bg-studio-900 border border-gray-800 rounded-lg p-2.5 font-mono text-[11px] text-gray-300 leading-relaxed resize-none"></textarea>
+                    </div>
+
+                    <!-- Panel 3: 9:16 Shorts용 핵심 구절 클립 -->
+                    <div id="yt-panel-shorts" class="yt-pkg-panel hidden space-y-2">
+                        <div class="flex items-center justify-between">
+                            <span class="text-[11px] text-gray-400">쇼츠 영상 제작용 추천 구간 & 캡션</span>
+                            <button id="btn-copy-youtube-shorts" class="px-2.5 py-1 rounded bg-indigo-600 hover:bg-indigo-500 text-[11px] font-bold text-white transition">
+                                📋 Shorts 캡션 복사
+                            </button>
+                        </div>
+                        <div class="p-3 rounded-lg bg-studio-900 border border-gray-800 space-y-2 font-mono text-[11px] text-gray-300">
+                            <div><strong class="text-amber-400 font-sans">⏱️ 권장 클립 구간:</strong> <span id="text-shorts-range">00:24 ~ 00:52 (28초 권장)</span></div>
+                            <div><strong class="text-indigo-400 font-sans">✨ 핵심 시구:</strong> <span id="text-shorts-phrase">별을 노래하는 마음으로 모든 죽어가는 것을 사랑해야지</span></div>
+                            <div><strong class="text-emerald-400 font-sans">🎬 비주얼 컨셉:</strong> <span id="text-shorts-concept">9:16 세로 캔버스 / 밤하늘 감성 텍스처 / 감성 서체 가사 자막</span></div>
+                            <div class="pt-1.5 border-t border-gray-800"><strong class="text-purple-400 font-sans">💬 게시용 캡션:</strong> <span id="text-shorts-caption">새벽에 가만히 읊조리는 윤동주의 &lt;서시&gt; 🌙 #Shorts #시스타그램 #감성음악</span></div>
+                        </div>
+                    </div>
+
+                    <!-- Panel 4: 썸네일 카피 문구 3종 -->
+                    <div id="yt-panel-thumbnails" class="yt-pkg-panel hidden space-y-2">
+                        <div class="flex items-center justify-between">
+                            <span class="text-[11px] text-gray-400">유튜브 썸네일 클릭률을 높이는 3가지 스타일 카피</span>
+                            <button id="btn-copy-youtube-thumbnails" class="px-2.5 py-1 rounded bg-indigo-600 hover:bg-indigo-500 text-[11px] font-bold text-white transition">
+                                📋 전체 문구 복사
+                            </button>
+                        </div>
+                        <div class="space-y-2" id="list-thumbnail-titles">
+                            <!-- Populated dynamically -->
+                        </div>
+                    </div>
+
+                    <!-- Panel 5: 고정 댓글 & 추천 해시태그 -->
+                    <div id="yt-panel-comments" class="yt-pkg-panel hidden space-y-2">
+                        <div class="flex items-center justify-between">
+                            <span class="text-[11px] text-gray-400">시청자 반응과 소통을 유도하는 고정 댓글 & 해시태그</span>
+                            <button id="btn-copy-youtube-comments" class="px-2.5 py-1 rounded bg-indigo-600 hover:bg-indigo-500 text-[11px] font-bold text-white transition">
+                                📋 고정 댓글 복사
+                            </button>
+                        </div>
+                        <div class="p-3 rounded-lg bg-studio-900 border border-gray-800 space-y-2">
+                            <div>
+                                <label class="block text-[10px] text-gray-400 font-medium mb-1">고정 댓글 (Pinned Comment)</label>
+                                <textarea id="output-pinned-comment" rows="3" readonly class="w-full bg-studio-950 border border-gray-800 rounded-lg p-2 font-mono text-[11px] text-gray-300 leading-relaxed resize-none"></textarea>
+                            </div>
+                            <div>
+                                <label class="block text-[10px] text-gray-400 font-medium mb-1">추천 해시태그 (10종)</label>
+                                <div id="container-hashtags" class="flex flex-wrap gap-1.5">
+                                    <!-- Populated dynamically -->
+                                </div>
+                            </div>
+                        </div>
+                    </div>
+
+                </div>
+
+            </div>
+
+            <!-- Modal Footer -->
+            <div class="p-3.5 bg-studio-950 border-t border-gray-800 flex items-center justify-between text-xs">
+                <span class="text-[11px] text-gray-500">※ 본 체크리스트는 이용자의 권리 확인을 보조하며 법적 보증을 대신하지 않습니다.</span>
+                <button id="btn-cancel-poetry-meta" class="px-4 py-1.5 rounded-lg bg-gray-800 text-gray-300 hover:text-white">닫기</button>
+            </div>
+        </div>
+    </div>
+
+    <!-- ========================================================================= -->
+    <!-- MODAL 4: AI Vocal Timbre Tuner (보컬 음색 커스텀 & 튜너)                   -->
+    <!-- ========================================================================= -->
+    <div id="modal-vocal-tuner" class="hidden fixed inset-0 z-50 flex items-center justify-center bg-black/80 backdrop-blur-sm p-4">
+        <div class="bg-studio-900 border border-purple-800/80 rounded-2xl w-full max-w-2xl max-h-[90vh] shadow-2xl overflow-hidden flex flex-col">
+            <!-- Header -->
+            <div class="p-4 border-b border-gray-800 flex items-center justify-between bg-studio-950">
+                <div class="flex items-center space-x-2.5">
+                    <span class="w-8 h-8 rounded-lg bg-gradient-to-tr from-pink-500 to-purple-600 flex items-center justify-center text-white font-bold text-sm">🎙️</span>
+                    <div>
+                        <h2 class="text-sm font-bold text-white flex items-center">
+                            AI Vocal Style Tuner <span class="text-pink-400 ml-1.5 font-normal text-xs">(보컬 스타일 프리셋 & 톤 조절)</span>
+                        </h2>
+                        <p class="text-[11px] text-gray-400">기본 보이스를 바탕으로 음높이(피치)와 발화 속도를 조절해 데모 곡에 최적화된 보컬 스타일을 설정합니다.</p>
+                    </div>
+                </div>
+                <button id="btn-close-vocal-tuner" class="text-gray-400 hover:text-white p-1">✕</button>
+            </div>
+
+            <!-- Body -->
+            <div class="p-5 space-y-4 overflow-y-auto max-h-[75vh]">
+                <!-- Notice Box: Ethical Guideline & Roadmap -->
+                <div class="p-3 rounded-xl bg-indigo-950/40 border border-indigo-800/60 space-y-1.5 text-xs">
+                    <div class="flex items-center justify-between">
+                        <span class="font-bold text-indigo-300 flex items-center space-x-1">
+                            <span>ℹ️ AI 가이드 보컬 안내 & 사용 윤리</span>
+                        </span>
+                        <span class="text-[9px] px-1.5 py-0.5 rounded bg-indigo-900 text-indigo-200 border border-indigo-700 font-semibold">Guide Vocal MVP</span>
+                    </div>
+                    <p class="text-[11px] text-gray-300 leading-relaxed">
+                        • 본 기능은 가사 전달과 곡 구조 검토를 위한 <strong>AI 가이드 보컬 합성</strong> 기능입니다.<br>
+                        • 타인의 목소리 또는 실존 인물·가수·성우를 모사·사칭하는 명칭의 프리셋 사용은 제한됩니다.<br>
+                        • <strong>차기 지원 로드맵</strong>: 2단계 MIDI 멜로디 정렬형 가창 보컬(SVS) & 3단계 동의 기반 보이스 모델 제작
+                    </p>
+                </div>
+
+                <!-- Base Voice Selection -->
+                <div class="space-y-1.5">
+                    <label class="block text-xs font-bold text-gray-300">1. 베이스 가이드 음색 선택</label>
+                    <div class="grid grid-cols-3 gap-2" id="tuner-base-voice-group">
+                        <label class="p-2.5 rounded-xl border border-purple-500 bg-purple-950/30 cursor-pointer flex flex-col space-y-1 hover:border-purple-400 transition" data-voice="ko-KR-SunHiNeural">
+                            <div class="flex items-center justify-between">
+                                <span class="font-bold text-xs text-white">맑은 인디 여성</span>
+                                <input type="radio" name="tuner-base-voice" value="ko-KR-SunHiNeural" checked class="text-purple-600 focus:ring-0">
+                            </div>
+                            <span class="text-[10px] text-purple-300">부드러운 어쿠스틱/발라드</span>
+                        </label>
+                        <label class="p-2.5 rounded-xl border border-gray-700 bg-studio-950 cursor-pointer flex flex-col space-y-1 hover:border-purple-400 transition" data-voice="ko-KR-InJoonNeural">
+                            <div class="flex items-center justify-between">
+                                <span class="font-bold text-xs text-white">깊은 저음 남성</span>
+                                <input type="radio" name="tuner-base-voice" value="ko-KR-InJoonNeural" class="text-purple-600 focus:ring-0">
+                            </div>
+                            <span class="text-[10px] text-indigo-300">차분하고 묵직한 중저음</span>
+                        </label>
+                        <label class="p-2.5 rounded-xl border border-gray-700 bg-studio-950 cursor-pointer flex flex-col space-y-1 hover:border-purple-400 transition" data-voice="ko-KR-HyunsuMultilingualNeural">
+                            <div class="flex items-center justify-between">
+                                <span class="font-bold text-xs text-white">부드러운 포크 남성</span>
+                                <input type="radio" name="tuner-base-voice" value="ko-KR-HyunsuMultilingualNeural" class="text-purple-600 focus:ring-0">
+                            </div>
+                            <span class="text-[10px] text-blue-300">담백하고 감미로운 포크</span>
+                        </label>
+                    </div>
+                </div>
+
+                <!-- Tone & Speed Parameter Sliders -->
+                <div class="p-3 rounded-xl bg-studio-950 border border-gray-800 space-y-3">
+                    <!-- Pitch Slider -->
+                    <div>
+                        <div class="flex items-center justify-between mb-1">
+                            <label class="text-xs font-bold text-gray-300 flex items-center space-x-1">
+                                <span>보컬 톤 미세 조절 (Pitch Offset)</span>
+                            </label>
+                            <span id="tuner-pitch-val" class="font-mono text-xs font-bold text-pink-400">+0Hz</span>
+                        </div>
+                        <input id="tuner-pitch" type="range" min="-30" max="30" step="1" value="0" class="w-full h-1.5 bg-gray-700 rounded-lg appearance-none cursor-pointer accent-pink-500">
+                        <div class="flex justify-between text-[9px] text-gray-500 mt-0.5">
+                            <span>-30Hz (낮고 묵직함)</span>
+                            <span>0Hz (원음)</span>
+                            <span>+30Hz (높고 앳됨)</span>
+                        </div>
+                    </div>
+
+                    <!-- Rate Slider -->
+                    <div>
+                        <div class="flex items-center justify-between mb-1">
+                            <label class="text-xs font-bold text-gray-300 flex items-center space-x-1">
+                                <span>발화 속도 미세 조절 (Speech Rate)</span>
+                            </label>
+                            <span id="tuner-rate-val" class="font-mono text-xs font-bold text-purple-400">+0%</span>
+                        </div>
+                        <input id="tuner-rate" type="range" min="-20" max="20" step="1" value="0" class="w-full h-1.5 bg-gray-700 rounded-lg appearance-none cursor-pointer accent-purple-500">
+                        <div class="flex justify-between text-[9px] text-gray-500 mt-0.5">
+                            <span>-20% (느긋한 서정미)</span>
+                            <span>0% (자연 속도)</span>
+                            <span>+20% (경쾌한 비트감)</span>
+                        </div>
+                    </div>
+                </div>
+
+                <!-- Real-time Audition / Preview -->
+                <div class="p-3 rounded-xl bg-purple-950/20 border border-purple-900/60 space-y-2">
+                    <label class="block text-xs font-bold text-purple-300">미리듣기 문장 테스트</label>
+                    <div class="flex space-x-2">
+                        <input id="tuner-sample-text" type="text" value="별을 노래하는 마음으로 모든 죽어가는 것을 사랑해야지" class="flex-1 bg-studio-950 border border-gray-700 rounded-lg px-3 py-1.5 text-xs text-white focus:outline-none focus:border-purple-400">
+                        <button id="btn-preview-vocal-tuner" class="px-4 py-1.5 bg-purple-600 hover:bg-purple-500 text-white font-bold text-xs rounded-lg shadow transition flex items-center space-x-1.5">
+                            <span id="tuner-preview-icon">🔊</span>
+                            <span id="tuner-preview-label">음색 미리듣기</span>
+                        </button>
+                    </div>
+                </div>
+
+                <!-- Save Preset Section -->
+                <div class="p-3 rounded-xl bg-studio-950 border border-gray-800 space-y-2.5">
+                    <label class="block text-xs font-bold text-gray-300">2. 나만의 보컬 스타일로 저장</label>
+                    <div class="grid grid-cols-2 gap-2">
+                        <input id="tuner-preset-name" type="text" placeholder="스타일 이름 (예: 새벽 감성 서정 톤)" class="bg-studio-900 border border-gray-700 rounded-lg px-2.5 py-1.5 text-xs text-white focus:outline-none focus:border-indigo-400">
+                        <input id="tuner-preset-desc" type="text" placeholder="설명 (예: 톤을 약간 낮춰 차분하게 다듬은 보컬)" class="bg-studio-900 border border-gray-700 rounded-lg px-2.5 py-1.5 text-xs text-white focus:outline-none focus:border-indigo-400">
+                    </div>
+                    <button id="btn-save-vocal-preset" class="w-full py-2 bg-gradient-to-r from-purple-600 to-pink-600 hover:from-purple-500 hover:to-pink-500 text-white font-bold text-xs rounded-lg shadow transition">
+                        💾 현재 설정으로 프리셋 저장하기
+                    </button>
+                </div>
+
+                <!-- Custom Presets Management List -->
+                <div class="space-y-1.5">
+                    <label class="block text-xs font-bold text-gray-400">내가 등록한 보컬 스타일 프리셋 목록</label>
+                    <div id="tuner-custom-list" class="space-y-1 text-xs">
+                        <div class="text-[11px] text-gray-500 italic p-2 bg-studio-950 rounded border border-gray-800 text-center">
+                            등록된 커스텀 프리셋이 없습니다. 위에서 나만의 보컬 스타일을 설정해보세요!
+                        </div>
+                    </div>
+                </div>
+            </div>
+
+            <!-- Footer -->
+            <div class="p-3 bg-studio-950 border-t border-gray-800 flex items-center justify-end">
+                <button id="btn-close-vocal-tuner-footer" class="px-4 py-1.5 rounded-lg bg-gray-800 hover:bg-gray-700 text-xs text-gray-300 transition">닫기</button>
+            </div>
+        </div>
+    </div>
+
+    <!-- Scripts -->
+    <script src="/static/audio_engine.js"></script>
+    <script src="/static/piano_roll.js"></script>
+    <script src="/static/app.js"></script>
+</body>
+</html>

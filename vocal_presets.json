@@ -1,0 +1,50 @@
+{
+  "built_in": [
+    {
+      "id": "preset_sunhi",
+      "name": "맑은 인디 여성",
+      "gender": "female",
+      "voice_id": "ko-KR-SunHiNeural",
+      "pitch_offset": 0,
+      "rate_offset": 0,
+      "description": "맑고 깨끗한 감성 여성 음색으로 어쿠스틱 팝과 인디 발라드에 적합"
+    },
+    {
+      "id": "preset_injoon",
+      "name": "깊은 저음 남성",
+      "gender": "male",
+      "voice_id": "ko-KR-InJoonNeural",
+      "pitch_offset": -8,
+      "rate_offset": -5,
+      "description": "묵직하고 따뜻한 중저음 남성 음색으로 시 낭독 및 모던록에 적합"
+    },
+    {
+      "id": "preset_hyunsu",
+      "name": "부드러운 포크 남성",
+      "gender": "male",
+      "voice_id": "ko-KR-HyunsuMultilingualNeural",
+      "pitch_offset": 0,
+      "rate_offset": 0,
+      "description": "부드럽고 귓가에 속삭이는 담백한 포크 및 어쿠스틱 음색"
+    },
+    {
+      "id": "preset_minseo",
+      "name": "청량 팝 여성",
+      "gender": "female",
+      "voice_id": "ko-KR-SunHiNeural",
+      "pitch_offset": 22,
+      "rate_offset": 5,
+      "description": "높고 맑게 뻗어나가는 청량한 시티팝 및 발라드 고음역 음색"
+    },
+    {
+      "id": "preset_doyun",
+      "name": "몽환 로파이 남성",
+      "gender": "male",
+      "voice_id": "ko-KR-InJoonNeural",
+      "pitch_offset": -18,
+      "rate_offset": -10,
+      "description": "깊은 울림과 느린 호흡의 몽환적 로파이 및 새벽 감성 음색"
+    }
+  ],
+  "custom": []
+}
