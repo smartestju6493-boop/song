@@ -1,5 +1,5 @@
 """
-SongCanvas AI - Music Theory & Lyrics Analysis Engine
+LyricFlow AI - Music Theory & Lyrics Analysis Engine
 Provides scales, chords, genre progressions, and syllable analysis for Korean lyrics.
 """
 

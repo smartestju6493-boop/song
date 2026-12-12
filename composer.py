@@ -1,5 +1,5 @@
 """
-SongCanvas AI - Composer Engine
+LyricFlow AI - Composer Engine
 Generates multi-track compositions (Lead/Vocal, Chords, Bass, Drums)
 based on Korean lyrics, genre, mood, tempo, and key.
 Supports multi-version generation (A/B/C) and selective section/track re-generation.
@@ -134,7 +134,7 @@ class SongComposer:
             "grand": "우리가 머문 자리",
             "tense": "숨겨진 이야기",
         }
-        return mood_titles.get(mood, "SongCanvas AI Demo")
+        return mood_titles.get(mood, "LyricFlow AI Demo")
 
     def _generate_single_arrangement(
         self,

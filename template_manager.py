@@ -1,5 +1,5 @@
 """
-SongCanvas AI - Song Structure Template Manager
+LyricFlow AI - Song Structure Template Manager
 Provides CRUD, duplication, and lyrics scaffolding for both
 poetry-specialized and contemporary song structure templates.
 """
@@ -10,10 +10,12 @@ import uuid
 from datetime import datetime, timezone
 from typing import List, Dict, Any, Optional
 
-TEMPLATES_FILE = os.path.join(os.path.dirname(__file__), "templates.json")
+DEFAULT_TEMPLATES_FILE = os.path.join(os.path.dirname(os.path.abspath(__file__)), "templates.json")
+# Override with LYRICFLOW_TEMPLATES_FILE (e.g. so tests don't touch the real file).
+TEMPLATES_FILE = os.environ.get("LYRICFLOW_TEMPLATES_FILE", DEFAULT_TEMPLATES_FILE)
 
 try:
-    with open(TEMPLATES_FILE, "r", encoding="utf-8") as _f:
+    with open(DEFAULT_TEMPLATES_FILE, "r", encoding="utf-8") as _f:
         DEFAULT_TEMPLATES = json.load(_f)
 except Exception:
     DEFAULT_TEMPLATES = []
@@ -28,8 +30,9 @@ class TemplateManager:
         return datetime.now(timezone.utc).isoformat()
 
     def _ensure_storage(self):
+        # A new storage file starts from the bundled default templates.
         if not os.path.exists(self.storage_path):
-            self._save_templates([])
+            self._save_templates(json.loads(json.dumps(DEFAULT_TEMPLATES)))
 
     def _load_templates(self) -> List[Dict[str, Any]]:
         try:

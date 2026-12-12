@@ -1,18 +1,16 @@
 """
-SongCanvas AI - FastAPI Web Server & API Service
+LyricFlow AI - FastAPI Web Server & API Service
 Serves the web application and handles lyrics analysis, composition,
 section re-generation, and MIDI export.
 """
 
 import os
-import io
-import json
 import base64
-import webbrowser
+from datetime import datetime
 from typing import Optional, Dict, Any
 from fastapi import FastAPI, HTTPException, Body, Response
 from fastapi.staticfiles import StaticFiles
-from fastapi.responses import FileResponse, StreamingResponse
+from fastapi.responses import FileResponse
 from fastapi.middleware.cors import CORSMiddleware
 import uvicorn
 
@@ -27,11 +25,19 @@ from vocal_manager import vocal_manager
 
 app = FastAPI(title="LyricFlow AI", version="1.0.0")
 
-# Enable CORS
+# CORS: the UI is served from this same server, so only local origins are allowed.
+# A wildcard here would let any website open in the browser call this local API
+# (e.g. delete templates/presets). Extra origins: LYRICFLOW_CORS_ORIGINS="https://a,https://b"
+_default_origins = [
+    "http://127.0.0.1:8000",
+    "http://localhost:8000",
+]
+_extra_origins = [o.strip() for o in os.environ.get("LYRICFLOW_CORS_ORIGINS", "").split(",") if o.strip()]
+
 app.add_middleware(
     CORSMiddleware,
-    allow_origins=["*"],
-    allow_credentials=True,
+    allow_origins=_default_origins + _extra_origins,
+    allow_credentials=False,
     allow_methods=["*"],
     allow_headers=["*"],
 )
@@ -54,7 +60,7 @@ async def get_index():
     index_path = os.path.join(STATIC_DIR, "index.html")
     if os.path.exists(index_path):
         return FileResponse(index_path)
-    return {"message": "SongCanvas AI is starting up. static/index.html is being prepared."}
+    return {"message": "LyricFlow AI is starting up. static/index.html is being prepared."}
 
 @app.post("/api/analyze-lyrics")
 async def api_analyze_lyrics(payload: Dict[str, Any] = Body(...)):
@@ -167,16 +173,16 @@ async def api_export_midi(payload: Dict[str, Any] = Body(...)):
         
     try:
         midi_bytes = midi_builder.build_midi_file(project, version_key=version_key)
-        raw_title = project.get('title', 'songcanvas')
+        raw_title = project.get('title', 'lyricflow')
         # Clean title for filename
-        clean_title = "".join(c for c in raw_title if c.isalnum() or c in (" ", "_", "-")).strip() or "songcanvas"
+        clean_title = "".join(c for c in raw_title if c.isalnum() or c in (" ", "_", "-")).strip() or "lyricflow"
         filename = f"{clean_title}_{version_key}.mid"
         encoded_filename = urllib.parse.quote(filename)
         
         return Response(
             content=midi_bytes,
             media_type="audio/midi",
-            headers={"Content-Disposition": f"attachment; filename=\"songcanvas_{version_key}.mid\"; filename*=UTF-8''{encoded_filename}"}
+            headers={"Content-Disposition": f"attachment; filename=\"lyricflow_{version_key}.mid\"; filename*=UTF-8''{encoded_filename}"}
         )
     except Exception as e:
         raise HTTPException(status_code=500, detail=f"MIDI export failed: {str(e)}")
@@ -587,12 +593,20 @@ def evaluate_rights_risk(
     usage_scope: str,
     is_published_edition: bool,
     youtube_visibility: str,
-    current_year: int = 2026
+    current_year: Optional[int] = None
 ) -> Dict[str, Any]:
     """
     Evaluates copyright risk status according to checklist rules.
     Outputs status (verified, needs_check, high_risk), badge text/color, and actionable guidance.
+
+    Korean copyright term: protected for 70 years counted from January 1 of the
+    year after the author's death (i.e. expires on Jan 1 of death_year + 71).
+    Authors who died in 1962 or earlier had already passed the former 50-year
+    term before the 2013 extension took effect, so their works stay public domain.
     """
+    if current_year is None:
+        current_year = datetime.now().year
+
     if permission_status == "permission_held":
         return {
             "status": "verified",
@@ -603,10 +617,19 @@ def evaluate_rights_risk(
         }
 
     is_pd_by_year = False
-    if poet_death_year and (current_year - poet_death_year >= 70 or poet_death_year <= 1962):
-        is_pd_by_year = True
+    is_protected_by_year = False
+    if poet_death_year:
+        if poet_death_year <= 1962 or current_year >= poet_death_year + 71:
+            is_pd_by_year = True
+        else:
+            is_protected_by_year = True
 
-    if permission_status == "verified_pd" or is_pd_by_year:
+    # A "verified_pd" self-declaration cannot override a death year that is
+    # clearly still inside the protection term.
+    pd_claim_overridden = permission_status == "verified_pd" and is_protected_by_year
+    claims_pd = permission_status == "verified_pd" and not is_protected_by_year
+
+    if claims_pd or is_pd_by_year:
         if is_published_edition:
             return {
                 "status": "needs_check",
@@ -623,9 +646,9 @@ def evaluate_rights_risk(
             "can_include_full_poem": True,
         }
 
-    if poet_death_year and (current_year - poet_death_year < 70):
+    if is_protected_by_year:
         if youtube_visibility in ("public", "scheduled") and usage_scope == "full":
-            return {
+            result = {
                 "status": "high_risk",
                 "badge_color": "red",
                 "badge_text": "빨간색 허락 또는 보호기간 검토 필요",
@@ -633,7 +656,7 @@ def evaluate_rights_risk(
                 "can_include_full_poem": False,
             }
         elif youtube_visibility == "private_draft":
-            return {
+            result = {
                 "status": "needs_check",
                 "badge_color": "yellow",
                 "badge_text": "노란색 권리자·출처 확인 필요",
@@ -641,13 +664,20 @@ def evaluate_rights_risk(
                 "can_include_full_poem": False,
             }
         else:
-            return {
+            result = {
                 "status": "high_risk",
                 "badge_color": "red",
                 "badge_text": "빨간색 허락 또는 보호기간 검토 필요",
                 "message": "보호기간 내 저작물에 해당하므로 정식 라이선스 또는 이용 허락 여부를 우선 확인하세요.",
                 "can_include_full_poem": False,
             }
+        if pd_claim_overridden:
+            result["message"] += (
+                f" (참고: '퍼블릭 도메인 확인'으로 표시되었지만, {poet_death_year}년 사망 기준으로 "
+                f"{poet_death_year + 71}년 1월 1일까지 보호기간이므로 해당 표시는 반영하지 않았습니다.)"
+            )
+        result["pd_claim_overridden"] = pd_claim_overridden
+        return result
 
     if youtube_visibility == "private_draft" or usage_scope == "excerpt":
         return {
@@ -925,17 +955,34 @@ async def api_render_vocal(payload: Dict[str, Any] = Body(...)):
             }
 
     try:
-        clips = await vocal_manager.render_vocal_for_project(project, preset)
-        return {
-            "status": "success",
-            "success": True,
-            "preset_id": preset.get("id"),
-            "preset_name": preset.get("name"),
-            "clips": clips
-        }
+        result = await vocal_manager.render_vocal_for_project(project, preset)
     except Exception as e:
         raise HTTPException(status_code=500, detail=f"Vocal rendering failed: {str(e)}")
 
+    clips = result["clips"]
+    errors = result["errors"]
+
+    # Every section with lyrics failed (typically no internet / TTS service unreachable).
+    if errors and not clips:
+        first_error = errors[0]["error"]
+        raise HTTPException(
+            status_code=502,
+            detail=(
+                f"보컬 음성을 생성하지 못했습니다 ({len(errors)}개 섹션 실패). "
+                f"edge-tts는 인터넷 연결이 필요합니다. 원인: {first_error}"
+            ),
+        )
+
+    return {
+        "status": "partial" if errors else "success",
+        "success": True,
+        "partial": bool(errors),
+        "preset_id": preset.get("id"),
+        "preset_name": preset.get("name"),
+        "clips": clips,
+        "errors": errors,
+    }
+
 if __name__ == "__main__":
-    print("Starting SongCanvas AI Server on http://127.0.0.1:8000 ...")
+    print("Starting LyricFlow AI Server on http://127.0.0.1:8000 ...")
     uvicorn.run("main:app", host="127.0.0.1", port=8000, reload=True)
