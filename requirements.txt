@@ -1,0 +1,4 @@
+# LyricFlow AI runtime dependencies (Python 3.10+; developed on 3.13)
+fastapi>=0.110
+uvicorn>=0.27
+edge-tts>=6.1
