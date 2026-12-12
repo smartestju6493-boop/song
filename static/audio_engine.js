@@ -38,6 +38,10 @@ class AudioEngine {
         this.timerID = null;
         this.playbackStartAudioTime = 0;
         this.playbackStartBeat = 0;
+
+        // 국악 instruments & 창 guide vocal (static/gugak_synth.js)
+        this.gugak = window.GugakSynth ? new window.GugakSynth() : null;
+        this.voiceMeta = new WeakMap(); // lead note -> {syllable, continuation, lastOfSyllable}
     }
 
     init() {
@@ -55,6 +59,37 @@ class AudioEngine {
         this.activeVersion = activeVersion;
         this.bpm = project.bpm || 95;
         this.totalBeats = (project.total_measures || 16) * 4;
+        this.prepareVoiceMeta(project);
+    }
+
+    /** Which syllable each 창 note sings (melisma notes continue the previous syllable). */
+    prepareVoiceMeta(project) {
+        if (!project || !project.versions) return;
+        for (const ver of Object.values(project.versions)) {
+            const notes = ver && ver.tracks && ver.tracks.lead ? ver.tracks.lead.notes || [] : [];
+            const sorted = [...notes].sort((a, b) => a.time - b.time);
+            let lastSyl = "";
+            sorted.forEach((n, i) => {
+                const cont = !n.lyric;
+                if (n.lyric) lastSyl = n.lyric;
+                const next = sorted[i + 1];
+                const lastOfSyllable = !next || !!next.lyric || next.time - (n.time + n.duration) > 0.1;
+                this.voiceMeta.set(n, { syllable: lastSyl, continuation: cont, lastOfSyllable });
+            });
+        }
+    }
+
+    /** Plays one note with the track's instrument (국악 synth) or the default synth. */
+    playNote(ctx, trackId, trackObj, note, startTime, duration, gainLevel) {
+        const inst = trackObj && trackObj.instrument;
+        if (this.gugak && inst && window.GugakSynth.isGugakInstrument(inst)) {
+            let meta = this.voiceMeta.get(note);
+            if (!meta) meta = { syllable: note.lyric || "", continuation: !note.lyric, lastOfSyllable: true };
+            meta.male = this.project && this.project.vocal_range === "male";
+            this.gugak.play(ctx, inst, note, startTime, duration, gainLevel, meta);
+            return;
+        }
+        this.playSynthNote(ctx, trackId, note.pitch, startTime, duration, gainLevel);
     }
 
     async setVocalClips(clips) {
@@ -282,7 +317,7 @@ class AudioEngine {
                     const durSeconds = Math.max(0.05, note.duration * secondsPerBeat);
                     const velFactor = (note.velocity || 80) / 127.0;
                     
-                    this.playSynthNote(this.ctx, trackId, note.pitch, startTime, durSeconds, trkVol * velFactor);
+                    this.playNote(this.ctx, trackId, trackObj, note, startTime, durSeconds, trkVol * velFactor);
                 }
             }
         }
@@ -479,7 +514,7 @@ class AudioEngine {
                 const startTime = note.time * secondsPerBeat;
                 const durSeconds = Math.max(0.05, note.duration * secondsPerBeat);
                 const velFactor = (note.velocity || 80) / 127.0;
-                this.playSynthNote(offlineCtx, trackId, note.pitch, startTime, durSeconds, trkVol * velFactor);
+                this.playNote(offlineCtx, trackId, trackObj, note, startTime, durSeconds, trkVol * velFactor);
             }
         }
 
