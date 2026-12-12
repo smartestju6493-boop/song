@@ -1,5 +1,5 @@
 """
-Unit tests for SongCanvas AI core engine
+Unit tests for LyricFlow AI core engine
 """
 
 import unittest
@@ -7,7 +7,7 @@ from music_theory import analyze_lyrics_structure, resolve_chord_notes
 from composer import SongComposer
 from midi_export import MidiFileBuilder
 
-class TestSongCanvasCore(unittest.TestCase):
+class TestLyricFlowCore(unittest.TestCase):
     def setUp(self):
         self.sample_lyrics = """[Verse 1]
 새벽 세 시 잠들지 못한 밤

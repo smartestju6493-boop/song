@@ -1,5 +1,5 @@
 """
-Test suite for Template Manager and Template Endpoints in SongCanvas AI
+Test suite for Template Manager and Template Endpoints in LyricFlow AI
 """
 
 import unittest

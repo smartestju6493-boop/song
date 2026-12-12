@@ -1,12 +1,12 @@
 """
-Test suite for FastAPI endpoints in SongCanvas AI
+Test suite for FastAPI endpoints in LyricFlow AI
 """
 
 import unittest
 from fastapi.testclient import TestClient
 from main import app
 
-class TestSongCanvasAPI(unittest.TestCase):
+class TestLyricFlowAPI(unittest.TestCase):
     @classmethod
     def setUpClass(cls):
         cls.client = TestClient(app)

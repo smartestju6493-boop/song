@@ -1,5 +1,5 @@
 """
-Test suite for PromptSemanticMapper and prompt parsing endpoint in SongCanvas AI
+Test suite for PromptSemanticMapper and prompt parsing endpoint in LyricFlow AI
 """
 
 import unittest
