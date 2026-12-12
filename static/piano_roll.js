@@ -1,5 +1,5 @@
 /**
- * SongCanvas AI - Interactive Canvas Piano Roll Editor
+ * LyricFlow AI - Interactive Canvas Piano Roll Editor
  * Features:
  * - Multi-track note visualization with ghost tracks
  * - Note editing: add, delete, pitch shift, time move, duration stretch

@@ -1,14 +1,28 @@
+import os
 import unittest
 import json
 import asyncio
+from unittest.mock import patch
 from fastapi.testclient import TestClient
 from main import app
 from vocal_manager import vocal_manager
 from composer import composer, compose_song
 
+# Fake MP3 payload used instead of calling the real edge-tts service, so the
+# suite runs offline and deterministically.
+FAKE_AUDIO = b"ID3" + b"\x00" * 300
+
+
+async def _fake_synthesize_audio(text, voice_id="ko-KR-SunHiNeural", pitch_offset=0, rate_offset=0):
+    return FAKE_AUDIO
+
+
 class TestVocalEngine(unittest.TestCase):
     def setUp(self):
         self.client = TestClient(app)
+        patcher = patch.object(vocal_manager, "synthesize_audio", side_effect=_fake_synthesize_audio)
+        self.mock_tts = patcher.start()
+        self.addCleanup(patcher.stop)
 
     def test_get_vocal_presets(self):
         response = self.client.get("/api/vocal-presets")
@@ -215,6 +229,60 @@ class TestVocalEngine(unittest.TestCase):
             [(n["time"], n["pitch"]) for n in locked_notes],
             [(n["time"], n["pitch"]) for n in regen_locked_notes]
         )
+
+    # --- Failure reporting -------------------------------------------------
+
+    def _two_section_project(self):
+        return {
+            "title": "실패 테스트",
+            "sections": [
+                {"name": "Verse 1", "measures": 4, "lines": [{"text": "첫 번째 가사"}]},
+                {"name": "Chorus", "measures": 4, "lines": [{"text": "두 번째 가사"}]},
+            ],
+        }
+
+    def test_render_vocal_all_sections_fail_returns_502(self):
+        self.mock_tts.side_effect = ConnectionError("Cannot connect to host")
+        res = self.client.post("/api/render-vocal", json={"project": self._two_section_project()})
+        self.assertEqual(res.status_code, 502)
+        self.assertIn("인터넷 연결", res.json()["detail"])
+        self.assertIn("Cannot connect to host", res.json()["detail"])
+
+    def test_render_vocal_partial_failure_is_reported(self):
+        async def flaky(text, **kwargs):
+            if "두 번째" in text:
+                raise ConnectionError("timeout")
+            return FAKE_AUDIO
+
+        self.mock_tts.side_effect = flaky
+        res = self.client.post("/api/render-vocal", json={"project": self._two_section_project()})
+        self.assertEqual(res.status_code, 200)
+        data = res.json()
+        self.assertTrue(data["partial"])
+        self.assertEqual(data["status"], "partial")
+        self.assertEqual([c["section_name"] for c in data["clips"]], ["Verse 1"])
+        self.assertEqual(data["errors"], [{"section_name": "Chorus", "error": "timeout"}])
+
+    def test_render_vocal_no_lyrics_is_success_with_no_clips(self):
+        project = {"sections": [{"name": "Intro", "measures": 4, "lines": [{"text": "(피아노 솔로)"}]}]}
+        res = self.client.post("/api/render-vocal", json={"project": project})
+        self.assertEqual(res.status_code, 200)
+        data = res.json()
+        self.assertEqual(data["clips"], [])
+        self.assertEqual(data["errors"], [])
+        self.assertFalse(data["partial"])
+        self.mock_tts.assert_not_called()
+
+
+@unittest.skipUnless(
+    os.environ.get("LYRICFLOW_LIVE_TTS") == "1",
+    "Set LYRICFLOW_LIVE_TTS=1 to call the real edge-tts service (needs internet).",
+)
+class TestLiveEdgeTTS(unittest.TestCase):
+    def test_real_synthesis_returns_audio(self):
+        audio = asyncio.run(vocal_manager.synthesize_audio("테스트 음성입니다"))
+        self.assertGreater(len(audio), 1000)
+
 
 if __name__ == "__main__":
     unittest.main()

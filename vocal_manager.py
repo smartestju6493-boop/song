@@ -8,11 +8,17 @@ import os
 import re
 import json
 import base64
-import asyncio
+import logging
 from typing import Dict, Any, List, Optional
 import edge_tts
 
-PRESETS_FILE = os.path.join(os.path.dirname(os.path.abspath(__file__)), "vocal_presets.json")
+logger = logging.getLogger(__name__)
+
+# Override with LYRICFLOW_VOCAL_PRESETS_FILE (e.g. so tests don't touch the real file).
+PRESETS_FILE = os.environ.get(
+    "LYRICFLOW_VOCAL_PRESETS_FILE",
+    os.path.join(os.path.dirname(os.path.abspath(__file__)), "vocal_presets.json"),
+)
 
 class VocalManager:
     def __init__(self, presets_file: str = PRESETS_FILE):
@@ -202,16 +208,24 @@ class VocalManager:
         async for chunk in communicate.stream():
             if chunk["type"] == "audio":
                 audio_data += chunk["data"]
+        if not audio_data:
+            raise RuntimeError("TTS 서버가 빈 오디오를 반환했습니다.")
         return audio_data
 
     async def render_vocal_for_project(
         self,
         project_data: Dict[str, Any],
         preset: Dict[str, Any]
-    ) -> List[Dict[str, Any]]:
+    ) -> Dict[str, List[Dict[str, Any]]]:
         """
-        Synthesizes synchronized vocal clips for each section in the project.
-        Returns a list of clips with start_beat, duration_beats, lyrics, and base64 audio.
+        Synthesizes vocal clips for each section in the project.
+
+        Returns {"clips": [...], "errors": [...]}:
+          - clips: start_beat, duration_beats, lyrics and base64 MP3 audio per section
+          - errors: one entry per section whose synthesis failed (section_name, error)
+
+        Note: this is spoken TTS placed at each section's start beat. It does not
+        follow the melody's pitch or rhythm.
         """
         sections = project_data.get("sections", [])
         voice_id = preset.get("voice_id", "ko-KR-SunHiNeural")
@@ -220,6 +234,7 @@ class VocalManager:
 
         current_measure = 0
         clips = []
+        errors = []
 
         for sec in sections:
             m_bars = sec.get("measures", 8)
@@ -261,10 +276,11 @@ class VocalManager:
                         "audio_base64": b64_audio
                     })
                 except Exception as e:
-                    print(f"Error synthesizing vocal for section {sec_name}: {e}")
+                    logger.warning("Vocal synthesis failed for section %s: %s", sec_name, e)
+                    errors.append({"section_name": sec_name, "error": str(e)})
 
             current_measure += m_bars
 
-        return clips
+        return {"clips": clips, "errors": errors}
 
 vocal_manager = VocalManager()

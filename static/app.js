@@ -1,10 +1,10 @@
 /**
- * SongCanvas AI - Main Application Controller
+ * LyricFlow AI - Main Application Controller
  * Handles UI interactions, API communications, version switching,
  * timeline synchronization, partial re-generation, and file export.
  */
 
-class SongCanvasApp {
+class LyricFlowApp {
     constructor() {
         this.audioEngine = new AudioEngine();
         this.pianoRoll = null;
@@ -125,8 +125,8 @@ class SongCanvasApp {
             selectVocal.addEventListener("change", async () => {
                 if (this.currentProject) {
                     this.showToast("선택한 보컬 음색으로 오디오를 렌더링 중...", "info");
-                    await this.renderNeuralVocals();
-                    this.showToast("보컬 음색이 변경되었습니다.", "success");
+                    const vocalOk = await this.renderNeuralVocals();
+                    if (vocalOk) this.showToast("보컬 음색이 변경되었습니다.", "success");
                 }
             });
         }
@@ -576,9 +576,14 @@ class SongCanvasApp {
             this.updateRegenerateSectionSelect();
 
             // Render Neural Vocals synchronized with accompaniment
-            await this.renderNeuralVocals();
+            const vocalOk = await this.renderNeuralVocals();
 
-            this.showToast("곡 초안(버전 A, B, C)과 AI 보컬이 성공적으로 생성되었습니다!", "success");
+            this.showToast(
+                vocalOk
+                    ? "곡 초안(버전 A, B, C)과 AI 보컬이 성공적으로 생성되었습니다!"
+                    : "곡 초안(버전 A, B, C)이 생성되었습니다. (가이드 보컬은 생성되지 않았습니다)",
+                "success"
+            );
 
         } catch (err) {
             console.error(err);
@@ -954,7 +959,7 @@ class SongCanvasApp {
         const url = window.URL.createObjectURL(blob);
         const a = document.createElement("a");
         a.href = url;
-        a.download = `${this.currentProject.title}.songcanvas.json`;
+        a.download = `${this.currentProject.title}.lyricflow.json`;
         document.body.appendChild(a);
         a.click();
         a.remove();
@@ -1426,8 +1431,13 @@ class SongCanvasApp {
                     this.audioEngine.setProject(this.currentProject, this.activeVersion);
                     this.pianoRoll.setProject(this.currentProject, this.activeVersion, this.activeTrackId);
                     this.renderLeadSheet();
-                    await this.renderNeuralVocals();
-                    this.showToast("✨ 가사가 적용되고 멜로디 노트 및 보컬이 새 음절에 완벽히 재싱크되었습니다!", "success");
+                    const vocalOk = await this.renderNeuralVocals();
+                    this.showToast(
+                        vocalOk
+                            ? "✨ 가사가 적용되고 멜로디 노트 및 보컬이 새 음절에 재싱크되었습니다!"
+                            : "✨ 가사가 적용되고 멜로디 노트가 새 음절에 재싱크되었습니다. (보컬은 갱신되지 않았습니다)",
+                        "success"
+                    );
                     return;
                 }
             } catch (err) {
@@ -2400,8 +2410,13 @@ class SongCanvasApp {
         }
     }
 
+    /**
+     * Renders guide vocals for the current project.
+     * Returns true only when every section with lyrics was synthesized;
+     * failures are surfaced to the user via a warning toast.
+     */
     async renderNeuralVocals() {
-        if (!this.currentProject) return;
+        if (!this.currentProject) return false;
         const sel = document.getElementById("select-vocal-preset");
         const presetId = sel?.value || "preset_sunhi";
 
@@ -2415,14 +2430,30 @@ class SongCanvasApp {
                 })
             });
 
-            if (res.ok) {
-                const data = await res.json();
-                if (data.clips) {
-                    await this.audioEngine.setVocalClips(data.clips);
-                }
+            if (!res.ok) {
+                let detail = `HTTP ${res.status}`;
+                try {
+                    const err = await res.json();
+                    if (err.detail) detail = err.detail;
+                } catch (_) { /* non-JSON error body */ }
+                this.showToast("가이드 보컬 생성 실패: " + detail, "warning");
+                return false;
             }
+
+            const data = await res.json();
+            if (data.clips) {
+                await this.audioEngine.setVocalClips(data.clips);
+            }
+            if (data.partial && data.errors?.length) {
+                const failed = data.errors.map(e => e.section_name).join(", ");
+                this.showToast(`일부 섹션의 보컬 생성 실패: ${failed}`, "warning");
+                return false;
+            }
+            return true;
         } catch (err) {
             console.warn("Failed to render neural vocals:", err);
+            this.showToast("가이드 보컬 생성 중 오류: " + err.message, "warning");
+            return false;
         }
     }
 
@@ -2432,7 +2463,11 @@ class SongCanvasApp {
                         type === "error" ? "bg-red-600" :
                         type === "warning" ? "bg-amber-600" : "bg-indigo-600";
         toast.className = `fixed bottom-5 right-5 px-4 py-3 rounded-lg shadow-xl text-white text-sm font-medium z-50 flex items-center transition-all duration-300 transform translate-y-3 ${bgColor}`;
-        toast.innerHTML = `<span>${message}</span>`;
+        // textContent (not innerHTML): messages contain titles like "<서시>" and
+        // server error text, which must be shown literally rather than parsed as HTML.
+        const span = document.createElement("span");
+        span.textContent = message;
+        toast.appendChild(span);
         document.body.appendChild(toast);
 
         requestAnimationFrame(() => {
@@ -2448,5 +2483,5 @@ class SongCanvasApp {
 
 // Bootstrap application on DOMContentLoaded
 window.addEventListener("DOMContentLoaded", () => {
-    window.app = new SongCanvasApp();
+    window.app = new LyricFlowApp();
 });

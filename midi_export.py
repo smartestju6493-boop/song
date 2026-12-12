@@ -1,5 +1,5 @@
 """
-SongCanvas AI - Standard MIDI File (SMF Type 1) Exporter
+LyricFlow AI - Standard MIDI File (SMF Type 1) Exporter
 Encodes multi-track song events into binary .mid format without external dependencies.
 """
 
@@ -30,7 +30,7 @@ class MidiFileBuilder:
         Channel 9: Drums (Standard GM Drum Channel 10, 0-indexed is 9)
         """
         bpm = project_data.get("bpm", 95)
-        title = project_data.get("title", "SongCanvas AI")
+        title = project_data.get("title", "LyricFlow AI")
         ver_data = project_data["versions"].get(version_key, list(project_data["versions"].values())[0])
         tracks_data = ver_data.get("tracks", {})
         

@@ -1,5 +1,5 @@
 """
-SongCanvas AI - Free-form Scene & Emotion Prompt Semantic Mapper
+LyricFlow AI - Free-form Scene & Emotion Prompt Semantic Mapper
 Parses natural language scene and emotional descriptions into structured
 musical parameters, tension harmony recommendations, and synthesis instructions.
 """

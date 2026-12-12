@@ -1,5 +1,5 @@
 /**
- * SongCanvas AI - Web Audio Multi-Track Synthesizer & Playback Engine
+ * LyricFlow AI - Web Audio Multi-Track Synthesizer & Playback Engine
  * Provides real-time synthesized playback of Lead, Chords, Bass, and Drums,
  * beat-accurate scheduling, track volume/mute/solo, and Offline WAV rendering.
  */

@@ -1,5 +1,5 @@
 """
-Test suite for Korean Poetry features in SongCanvas AI:
+Test suite for Korean Poetry features in LyricFlow AI:
 - Original text locking ([LOCK], 🔒) in LyricSmoother
 - Poetry metadata and YouTube credit description generator
 - Composer support for custom template sections and tension harmony

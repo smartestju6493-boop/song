@@ -65,6 +65,48 @@ class TestRightsRiskEvaluation(unittest.TestCase):
         self.assertFalse(result['can_include_full_poem'])
 
 
+    # --- Protection-term boundaries and self-declaration override ---------
+
+    def _eval(self, death_year, current_year, permission_status='unverified'):
+        return evaluate_rights_risk(
+            poet_death_year=death_year,
+            permission_status=permission_status,
+            usage_scope='full',
+            is_published_edition=False,
+            youtube_visibility='public',
+            current_year=current_year,
+        )
+
+    def test_term_expires_on_jan_1_of_death_year_plus_71(self):
+        # Died 1963: protected through 2033-12-31, public domain from 2034-01-01.
+        self.assertEqual(self._eval(1963, 2033)['status'], 'high_risk')
+        self.assertEqual(self._eval(1963, 2034)['status'], 'verified')
+
+    def test_died_1962_or_earlier_stays_public_domain(self):
+        # Already expired under the former 50-year term before the 2013 extension.
+        self.assertEqual(self._eval(1962, 2012)['status'], 'verified')
+
+    def test_verified_pd_claim_cannot_override_protected_death_year(self):
+        result = self._eval(1996, 2026, permission_status='verified_pd')
+        self.assertEqual(result['status'], 'high_risk')
+        self.assertFalse(result['can_include_full_poem'])
+        self.assertTrue(result['pd_claim_overridden'])
+        self.assertIn('2067년 1월 1일', result['message'])
+
+    def test_verified_pd_claim_trusted_when_death_year_unknown(self):
+        result = self._eval(None, 2026, permission_status='verified_pd')
+        self.assertEqual(result['status'], 'verified')
+
+    def test_current_year_defaults_to_today(self):
+        from datetime import datetime
+        explicit = self._eval(1990, datetime.now().year)
+        implicit = evaluate_rights_risk(
+            poet_death_year=1990, permission_status='unverified', usage_scope='full',
+            is_published_edition=False, youtube_visibility='public',
+        )
+        self.assertEqual(explicit['status'], implicit['status'])
+
+
 class TestPoetryPilotsEndpoint(unittest.TestCase):
     @classmethod
     def setUpClass(cls):
