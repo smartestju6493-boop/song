@@ -21,6 +21,7 @@ class AudioEngine {
             chords: { volume: 0.70, mute: false, solo: false },
             bass: { volume: 0.80, mute: false, solo: false },
             drums: { volume: 0.85, mute: false, solo: false },
+            gugak: { volume: 0.65, mute: false, solo: false },
         };
         
         // Vocal audio clips & active nodes
@@ -40,7 +41,8 @@ class AudioEngine {
         this.playbackStartBeat = 0;
 
         // 국악 instruments & 창 guide vocal (static/gugak_synth.js)
-        this.gugak = window.GugakSynth ? new window.GugakSynth() : null;
+        const SynthClass = window.ModernSynth || window.GugakSynth;
+        this.gugak = SynthClass ? new SynthClass() : null;
         this.voiceMeta = new WeakMap(); // lead note -> {syllable, continuation, lastOfSyllable}
     }
 
@@ -82,7 +84,7 @@ class AudioEngine {
     /** Plays one note with the track's instrument (국악 synth) or the default synth. */
     playNote(ctx, trackId, trackObj, note, startTime, duration, gainLevel) {
         const inst = trackObj && trackObj.instrument;
-        if (this.gugak && inst && window.GugakSynth.isGugakInstrument(inst)) {
+        if (this.gugak && inst && this.gugak.canPlay(inst)) {
             let meta = this.voiceMeta.get(note);
             if (!meta) meta = { syllable: note.lyric || "", continuation: !note.lyric, lastOfSyllable: true };
             meta.male = this.project && this.project.vocal_range === "male";

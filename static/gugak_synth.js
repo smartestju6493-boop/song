@@ -51,6 +51,10 @@ class GugakSynth {
         return GUGAK_INSTRUMENTS.has(name);
     }
 
+    canPlay(name) {
+        return GUGAK_INSTRUMENTS.has(name);
+    }
+
     midiToFreq(m) {
         return 440 * Math.pow(2, (m - 69) / 12);
     }
