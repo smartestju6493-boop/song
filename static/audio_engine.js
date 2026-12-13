@@ -27,6 +27,8 @@ class AudioEngine {
         // Vocal audio clips & active nodes
         this.vocalClips = [];
         this.activeVocalNodes = [];
+        // 가사 노래 보컬: 클립이 리드 멜로디를 대신 부를 때, 그 클립을 만든 리드 음표의 서명
+        this.sungSignature = null;
 
         // Playhead listener
         this.onProgress = null; // callback(currentBeat)
@@ -95,9 +97,10 @@ class AudioEngine {
         this.playSynthNote(ctx, trackId, note.pitch, startTime, duration, gainLevel);
     }
 
-    async setVocalClips(clips) {
+    async setVocalClips(clips, sungSignature = null) {
         this.stopVocalPlayback();
         this.vocalClips = [];
+        this.sungSignature = null;
         if (!clips || !Array.isArray(clips)) return;
 
         this.init();
@@ -119,6 +122,50 @@ class AudioEngine {
             } catch (err) {
                 console.warn("Failed to decode vocal clip for section:", clip.section_name, err);
             }
+        }
+        if (sungSignature && this.vocalClips.length) this.sungSignature = sungSignature;
+    }
+
+    /** 리드 음표(시각·길이·음높이·가사)와 템포로 만든 서명 — 가사 보컬이 지금 멜로디와 맞는지 확인용. */
+    leadSignature(project = this.project, version = this.activeVersion) {
+        const ver = project && project.versions && project.versions[version];
+        if (!ver || !ver.tracks || !ver.tracks.lead) return "";
+        const notes = [...(ver.tracks.lead.notes || [])].sort((a, b) => a.time - b.time);
+        let h = 2166136261 >>> 0;
+        const feed = (str) => {
+            for (let i = 0; i < str.length; i++) {
+                h ^= str.charCodeAt(i);
+                h = Math.imul(h, 16777619) >>> 0;
+            }
+        };
+        feed(String(Math.round((ver.bpm || project.bpm || 0) * 100)));
+        for (const n of notes) feed(`|${Math.round(n.time * 1000)}:${Math.round(n.duration * 1000)}:${n.pitch}:${n.lyric || ""}`);
+        return h.toString(16);
+    }
+
+    /** 가사 보컬 클립이 지금 리드 멜로디와 맞으면 true (이때 합성 가이드 보컬은 쉬고 클립이 노래함). */
+    leadSungActive() {
+        return !!(this.sungSignature && this.vocalClips.length && this.sungSignature === this.leadSignature());
+    }
+
+    /** 이 트랙의 음표를 소리 낼지 (가사 보컬이 리드를 대신하면 리드 합성음은 쉼). */
+    trackPlays(trackId) {
+        if (!this.isTrackAudible(trackId)) return false;
+        if (trackId === "lead" && this.leadSungActive()) return false;
+        return true;
+    }
+
+    /** 보컬 클립 출력: 가사 보컬은 악기와 같은 리버브 버스로, 낭독 클립은 그대로. */
+    vocalOutput(ctx, gainNode) {
+        if (this.sungSignature && this.gugak && typeof this.gugak.bus === "function") {
+            const bus = this.gugak.bus(ctx);
+            gainNode.connect(bus.dry);
+            const send = ctx.createGain();
+            send.gain.value = 0.38;
+            gainNode.connect(send);
+            send.connect(bus.send);
+        } else {
+            gainNode.connect(ctx.destination);
         }
     }
 
@@ -146,7 +193,7 @@ class AudioEngine {
                 gain.gain.setValueAtTime(vocalAudible ? vocalVol : 0.0, startTime);
 
                 source.connect(gain);
-                gain.connect(this.ctx.destination);
+                this.vocalOutput(this.ctx, gain);
 
                 source.start(startTime);
                 this.activeVocalNodes.push({ source, gain });
@@ -161,7 +208,7 @@ class AudioEngine {
                 gain.gain.setValueAtTime(vocalAudible ? vocalVol : 0.0, startTime);
 
                 source.connect(gain);
-                gain.connect(this.ctx.destination);
+                this.vocalOutput(this.ctx, gain);
 
                 source.start(startTime, offset);
                 this.activeVocalNodes.push({ source, gain });
@@ -308,7 +355,7 @@ class AudioEngine {
         if (!verData || !verData.tracks) return;
 
         for (const [trackId, trackObj] of Object.entries(verData.tracks)) {
-            if (!this.isTrackAudible(trackId)) continue;
+            if (!this.trackPlays(trackId)) continue;
             
             const trkVol = this.tracks[trackId].volume;
             const notes = trackObj.notes || [];
@@ -509,7 +556,7 @@ class AudioEngine {
         const offlineCtx = new OfflineCtx(2, Math.ceil(totalSeconds * sampleRate), sampleRate);
 
         for (const [trackId, trackObj] of Object.entries(verData.tracks)) {
-            if (!this.isTrackAudible(trackId)) continue;
+            if (!this.trackPlays(trackId)) continue;
             const trkVol = this.tracks[trackId].volume;
             const notes = trackObj.notes || [];
 
@@ -526,7 +573,7 @@ class AudioEngine {
             const vocalVol = this.tracks.vocal ? this.tracks.vocal.volume : 0.90;
             const vocalGain = offlineCtx.createGain();
             vocalGain.gain.setValueAtTime(vocalVol, 0);
-            vocalGain.connect(offlineCtx.destination);
+            this.vocalOutput(offlineCtx, vocalGain);
 
             for (const clip of this.vocalClips) {
                 if (!clip.buffer) continue;

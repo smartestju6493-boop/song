@@ -397,7 +397,9 @@ class LyricFlowApp {
                 this.updateVocalModeUI();
                 if (this.currentProject) {
                     const ok = await this.renderNeuralVocals();
-                    if (ok) this.showToast(this.vocalMode() === "chang" ? "창 가이드 보컬로 전환했습니다." : "시 낭독 음성을 준비했습니다.", "info");
+                    const m = this.vocalMode();
+                    if (ok) this.showToast(m === "sing" ? "가사를 부르는 보컬로 전환했습니다." :
+                        m === "chang" ? "멜로디 가이드 보컬로 전환했습니다." : "시 낭독 음성을 준비했습니다.", "info");
                 }
             });
         }
@@ -531,6 +533,7 @@ class LyricFlowApp {
             this.audioEngine.pause();
             this.updatePlayButton(false);
         } else {
+            this.ensureSungVocals();
             this.audioEngine.play();
             this.updatePlayButton(true);
         }
@@ -2578,6 +2581,8 @@ class LyricFlowApp {
      */
     async renderNeuralVocals() {
         if (!this.currentProject) return false;
+        if (this.vocalMode() === "sing") return this.renderSungVocals();
+        this.setSingStatus("");
         if (this.vocalMode() === "chang") {
             // 창 가이드는 브라우저에서 가락을 따라 바로 합성되므로 TTS가 필요 없음
             await this.audioEngine.setVocalClips([]);
@@ -2624,6 +2629,84 @@ class LyricFlowApp {
     }
 
     // ==================================================================
+    // 가사 노래 보컬 (TTS 음절을 멜로디에 맞춰 부르게 함)
+    // ==================================================================
+    setSingStatus(text, kind = "info") {
+        const el = document.getElementById("sing-status");
+        if (!el) return;
+        el.textContent = text || "";
+        el.classList.toggle("hidden", !text);
+        el.className = el.className.replace(/text-(gray|emerald|amber|rose)-\d+/g, "").trim() + " " +
+            ({ busy: "text-amber-300", ok: "text-emerald-300", error: "text-rose-300" }[kind] || "text-gray-400");
+    }
+
+    /** 재생 직전: 가사 보컬 모드인데 멜로디가 바뀌어 보컬이 안 맞으면 다시 만든다 (그동안은 가이드 보컬). */
+    ensureSungVocals() {
+        if (!this.currentProject || this.vocalMode() !== "sing") return;
+        if (this.audioEngine.leadSungActive()) return;
+        this.renderSungVocals();
+    }
+
+    async renderSungVocals() {
+        const proj = this.currentProject;
+        const version = this.activeVersion;
+        if (!proj || !proj.versions || !proj.versions[version]) return false;
+        const engine = this.audioEngine;
+        const signature = engine.leadSignature(proj, version);
+        this.sungCache = this.sungCache || new Map();
+        const presetId = document.getElementById("select-vocal-preset")?.value || "";
+        const cacheKey = `${signature}|${presetId}`;
+        if (this.sungAppliedKey === cacheKey && engine.leadSungActive()) return true;
+        const apply = async (clips) => {
+            const wasPlaying = engine.isPlaying;
+            this.sungAppliedKey = cacheKey;
+            await engine.setVocalClips(clips, signature);
+            if (wasPlaying && engine.ctx) engine.startVocalPlayback(engine.currentBeat, engine.ctx.currentTime);
+        };
+        if (this.sungCache.has(cacheKey)) {
+            await apply(this.sungCache.get(cacheKey));
+            this.setSingStatus("🎤 가사 보컬 준비 완료", "ok");
+            return true;
+        }
+        if (this.singingKey === cacheKey) return this.singingPromise;
+        this.singingKey = cacheKey;
+        this.setSingStatus("🎤 가사 보컬을 만드는 중… (처음엔 30초쯤 걸릴 수 있어요. 그동안은 멜로디 가이드로 들려드려요)", "busy");
+        this.singingPromise = (async () => {
+            try {
+                const res = await fetch("/api/sing", {
+                    method: "POST",
+                    headers: { "Content-Type": "application/json" },
+                    body: JSON.stringify({ project: proj, version, preset_id: presetId || null }),
+                });
+                if (!res.ok) {
+                    let detail = `HTTP ${res.status}`;
+                    try { const err = await res.json(); if (err.detail) detail = err.detail; } catch (_) { /* non-JSON */ }
+                    this.setSingStatus("가사 보컬을 만들지 못해 멜로디 가이드로 들려드려요.", "error");
+                    this.showToast("가사 보컬 생성 실패: " + detail, "warning");
+                    return false;
+                }
+                const data = await res.json();
+                this.sungCache.set(cacheKey, data.clips);
+                // 기다리는 동안 다른 버전으로 바꾸거나 멜로디를 고쳤으면 이 결과는 쓰지 않음
+                if (this.currentProject !== proj || this.activeVersion !== version ||
+                    engine.leadSignature(this.currentProject, this.activeVersion) !== signature) return false;
+                await apply(data.clips);
+                const missing = (data.failed_units || []).length;
+                this.setSingStatus(`🎤 가사 보컬 준비 완료 · ${data.engine === "edge" ? "신경망 음성" : "오프라인 음성"}` +
+                    (missing ? ` (일부 ${missing}줄은 소리를 못 만들어 앞 음절로 대신함)` : ""), "ok");
+                return true;
+            } catch (err) {
+                this.setSingStatus("가사 보컬을 만들지 못해 멜로디 가이드로 들려드려요.", "error");
+                this.showToast("가사 보컬 생성 중 오류: " + err.message, "warning");
+                return false;
+            } finally {
+                if (this.singingKey === cacheKey) this.singingKey = null;
+            }
+        })();
+        return this.singingPromise;
+    }
+
+    // ==================================================================
     // 국악 (traditional Korean) mode
     // ==================================================================
     escapeHtml(text) {
@@ -2644,7 +2727,7 @@ class LyricFlowApp {
         const sel = document.getElementById("select-vocal-mode");
         const mode = sel ? sel.value : "chang";
         // 가락을 따라 부르는 가이드 보컬은 국악·재탄생 프로젝트용 (팝 모드는 기존 TTS 보컬)
-        if (this.currentProject && !["gugak", "fusion"].includes(this.currentProject.style) && mode === "chang") return "recite";
+        if (this.currentProject && !["gugak", "fusion"].includes(this.currentProject.style) && ["chang", "sing"].includes(mode)) return "recite";
         return mode;
     }
 
@@ -2738,6 +2821,8 @@ class LyricFlowApp {
         const special = this.isGugakMode() || this.isFusionMode();
         if (modeSel) modeSel.classList.toggle("hidden", !special);
         if (presetSel) presetSel.classList.toggle("hidden", special && modeSel && modeSel.value === "chang");
+        const status = document.getElementById("sing-status");
+        if (status) status.classList.toggle("hidden", !special || !modeSel || modeSel.value !== "sing" || !status.textContent);
     }
 
     collectGugakChoices() {
@@ -2970,6 +3055,7 @@ class LyricFlowApp {
             const beat = chorus ? chorus.start_measure * 4 : 0;
             this.audioEngine.seek(beat);
             this.pianoRoll.setPlayhead(beat);
+            this.ensureSungVocals();
             this.audioEngine.play(beat);
             this.updatePlayButton(true);
         } else if (act === "vary") {
