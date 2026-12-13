@@ -60,6 +60,16 @@
 - **후렴 첫 두 줄 = 곡의 주제 선율.** 전주·간주·아웃트로에서 국악기가 같은 선율을 연주하고, 같은 가사의 후렴 줄은 항상 같은 멜로디로 반복됩니다.
 - 한국어 말맛: 음보마다 박에 맞춰 들어가고, 줄 끝 음절은 길게 끕니다(랩 줄은 짧게 끊음). "아리랑 아리랑"처럼 같은 말이 되풀이되면 같은 가락으로 부릅니다.
 
+### 5. 🎤 가사 노래 보컬 (기본 보컬 모드)
+멜로디만 "아~"로 내던 가이드 보컬 대신, **가사를 실제로 부르는 보컬**을 만듭니다. 보컬 패널의 모드가 *가사로 노래하기*이면 곡을 만들거나 버전을 바꿀 때 자동으로 만들어지고, 그동안은 멜로디 가이드로 들려줍니다.
+1. **발음**: 가사를 노래할 때 나는 소리로 바꿉니다 — 연음(산을→사늘, 간들 어떠리→간드러떠리), 비음화·유음화·격음화·경음화·구개음화, 받침 대표음, 'ㅢ'. 숨 쉬는 곳에서는 넘기지 않습니다. (`korean_pron.py`)
+2. **음절 소리**: 가사 한 줄씩 한국어 음성(edge-tts, 보컬 프리셋의 목소리)으로 읽힌 뒤, WORLD 보코더로 분석해 음절 수에 맞게 나눕니다(자음 자리의 에너지 골 + 음절 길이 사전확률로 동적 계획법). 한 번 만든 소리는 `voicebank_cache/`에 저장해 다음부터 빠릅니다.
+3. **노래로 합성**: 첫소리는 박보다 살짝 먼저, 모음은 음 길이만큼 늘이고, 받침은 음 끝에 둡니다. 음높이는 멜로디 + 음 사이 포르타멘토·스쿱·늦은 비브라토·미세한 흔들림, 음량은 음절마다 고르게 맞춘 뒤 긴 음의 부풀림·프레이즈 끝 릴리스·들숨을 붙입니다. (`singing_voice.py`)
+4. 브라우저는 숨 단위 클립을 악기와 같은 리버브 버스로 재생하고, 그동안 리드 합성음은 쉽니다. 피아노롤에서 멜로디를 고치면 다음 재생 때 다시 부릅니다. WAV(데모) 내보내기에도 들어갑니다.
+
+- edge-tts를 쓰므로 **인터넷이 필요**합니다. 오프라인에서 쓰려면 sherpa-onnx 한국어 VITS 모델 폴더를 `LYRICFLOW_SING_TTS_MODEL`에 지정하세요(`pip install "sherpa-onnx<2"`). 안 되면 자동으로 멜로디 가이드 보컬로 돌아갑니다.
+- 필요한 패키지: `numpy`, `soundfile`, `pyworld` (`run.bat`이 설치를 시도하고, 실패해도 이 기능만 빼고 실행됩니다).
+
 ## 🎼 전통 국악 모드 (선택)
 
 장르에서 **전통 국악 (정가·민요)** 를 고르면, 시를 국악 어법 그대로 장단·토리·시김새에 맞춰 정가풍·민요풍·창작국악 세 가지로 부릅니다.
@@ -189,15 +199,18 @@ npx tailwindcss@3 -c tailwind.config.js -i static/src/tailwind.input.css -o stat
 |---|---|
 | `LYRICFLOW_TEMPLATES_FILE` | 템플릿 저장 파일 경로 (기본: `templates.json`) |
 | `LYRICFLOW_VOCAL_PRESETS_FILE` | 보컬 프리셋 저장 파일 경로 (기본: `vocal_presets.json`) |
+| `LYRICFLOW_SING_TTS` | 가사 노래 보컬의 음성 엔진: `auto`(기본: edge-tts, 안 되면 오프라인 모델) / `edge` / `sherpa` |
+| `LYRICFLOW_SING_TTS_MODEL` | 오프라인 한국어 VITS 모델 폴더 (sherpa-onnx 형식, 예: `vits-mimic3-ko_KO-kss_low`) |
+| `LYRICFLOW_VOICEBANK_DIR` | 가사 노래 보컬 음절 캐시 폴더 (기본: `voicebank_cache/`) |
 | `LYRICFLOW_CORS_ORIGINS` | 추가로 허용할 CORS 출처, 쉼표로 구분 (기본: `127.0.0.1:8000`, `localhost:8000`만 허용) |
 | `PYTHON` | `run.bat`이 사용할 python.exe 경로 |
 
 ---
 
 ## ⚠️ 알려진 제약
-- **가이드 보컬은 사람 목소리가 아니라 합성음입니다.** 모음 포먼트 합성이라 가락·가사·시김새를 확인하는 가이드 용도이며, 실제 가수의 음색이나 창법(발성·통성·목구성)을 재현하지는 못합니다.
+- **가이드 보컬은 사람 목소리가 아니라 합성음입니다.** 멜로디 가이드는 모음 포먼트 합성이라 가락·시김새 확인용이고, 가사 노래 보컬은 말하는 음성(TTS)을 음높이·박자에 맞춰 늘인 것이라 보컬로이드처럼 기계적인 느낌이 남습니다. 발음이 뭉개지는 음절이 있을 수 있고, 실제 가수의 음색·창법을 재현하지는 못합니다. 데모·가이드 용도로 쓰고, 완성곡은 사람이 부르거나 전문 가창 합성 도구로 바꾸세요.
 - 악기 소리도 브라우저 합성음입니다. 실제 음원 수준의 사운드가 필요하면 MIDI로 내보내 DAW의 가상악기로 바꿔 쓰세요(트랙별 GM 악기 번호가 들어 있습니다).
-- 현대어 훅·풀이는 프리셋 10편만 직접 쓴 가사이고, 다른 시는 원문 구절로 훅을 만듭니다. 현대어 가사를 자동으로 지어 주지는 않습니다.
+- 현대어 개사는 프리셋 10편만 직접 쓴 가사이고, 다른 시는 원문 살리기로 구성합니다. 현대어 가사를 자동으로 지어 주지는 않습니다.
 - 정서 분석은 낱말 사전 기반이라, 반어나 숨은 뜻까지는 읽지 못합니다.
 - **시조창 장단(5박·8박)은 아직 없습니다.** 시조의 정가풍은 가곡 16박 장단으로 만듭니다.
 - 장단은 기본형 위주이고, 장단 변주·맺고 푸는 가락의 변화는 단순합니다. 토리의 시김새도 대표 규칙만 반영했습니다.
@@ -221,6 +234,8 @@ npx tailwindcss@3 -c tailwind.config.js -i static/src/tailwind.input.css -o stat
   - `composer.py`, `music_theory.py`: 현대 대중음악 엔진
   - `lyric_smoother.py`, `auto_generator.py`, `prompt_semantic_mapper.py`: 가사 다듬기·키워드·프롬프트
   - `template_manager.py`, `vocal_manager.py`: 템플릿·보컬 프리셋 저장, edge-tts 낭독
+  - `singing_voice.py`: 가사 노래 보컬 (TTS 한 줄 → WORLD 분석·음절 나누기 → 멜로디에 맞춘 합성, 엔진 대체·캐시)
+  - `korean_pron.py`: 노래용 한국어 표준 발음 규칙
   - `midi_export.py`: 순수 파이썬 SMF Type 1 인코더
   - `main.py`: API 서버, 근대시 파일럿, 저작권 판정
 - **프론트엔드**: HTML5 Canvas + Tailwind CSS(로컬 빌드)
@@ -250,6 +265,8 @@ npx tailwindcss@3 -c tailwind.config.js -i static/src/tailwind.input.css -o stat
 | POST | `/api/poetry-metadata` | 권리 배지 + 유튜브 게시 패키지 |
 | GET/POST/DELETE | `/api/vocal-presets[...]` | 낭독 보컬 프리셋 |
 | POST | `/api/render-vocal-preview` / `/api/render-vocal` | 시 낭독 합성 (edge-tts) |
+| POST | `/api/sing` | 리드 멜로디에 맞춰 가사를 부르는 보컬 클립 (`project`, `version`, `preset_id`) |
+| GET | `/api/sing/status` | 가사 노래 보컬 사용 가능 여부 |
 | POST | `/api/export-midi` | MIDI 내보내기 |
 
 ## 📚 참고 자료
