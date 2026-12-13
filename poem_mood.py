@@ -11,6 +11,8 @@ Rule based: keyword hits in the sung text, plus optional preset themes.
 
 from typing import Any, Dict, List, Optional
 
+from fusion_genres import USER_GENRE_PRIOR
+
 THEMES: Dict[str, Dict[str, Any]] = {
     "longing": {
         "name": "그리움·이별",
@@ -94,7 +96,7 @@ def analyze_mood(text: str, form: Optional[str] = None, preset_themes: Optional[
     for g, w in GENRE_WEIGHTS.items():
         dot = sum(shares[k] * w[k] for k in THEMES)
         dot += FORM_BONUS.get(g, {}).get(form or "", 0.0)
-        fit = round(min(99, 45 + 55 * dot))
+        fit = round(min(99, 45 + 55 * dot + USER_GENRE_PRIOR.get(g, 0)))
         genres.append({"genre": g, "fit": fit, "reason": GENRE_REASON[g].format(theme=top_theme)})
     genres.sort(key=lambda x: x["fit"], reverse=True)
 

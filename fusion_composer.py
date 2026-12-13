@@ -1,20 +1,24 @@
 """
 LyricFlow AI - Fusion Composer (고전시가 → 현대 음악 재탄생)
 
-Composes a modern song (발라드·OST / 인디·어쿠스틱 / K-pop 퓨전 / 힙합·로파이)
-from an arranged song lyric (fusion_lyrics.arrange_song):
+Composes a modern song (발라드·OST / 힙합·R&B / K-pop 퓨전 / 인디·어쿠스틱)
+from an arranged song lyric (fusion_lyrics.arrange_song), deliberately avoiding
+the trot (뽕짝) formula:
 
-  * Melody: pentatonic (도 레 미 솔 라 — shared by 국악 and pop) built around a
-    HOOK MOTIF. Chorus lines with the same text always get the same melody,
-    the chorus' first two lines form the song's theme (주제 선율), and the
-    国악기 track plays that theme in the intro, interlude and outro.
-  * Lyrics keep Korean phrasing: each 음보 starts on the beat grid and the
-    last syllable of a line is held.
-  * 국악 colour (퓨전 반반): 요성 on long notes, 꺾기 (do→si) at phrase ends,
-    앞꾸밈음, 장구 grooves layered on modern drums, and a 대금/가야금/해금
-    track that states the theme and answers the voice.
-  * One version per genre, ordered by how well the genre fits the poem's mood;
-    `make_variations` turns a chosen version into new variants of the same genre.
+  * Topline: full 7-note scale over extended chords (add9, maj7, sus4, slash
+    chords); strong beats land on 3rds/5ths/colour tones; 16th-note phrases with
+    pickups, syncopation and rests; verses low and speech-like, choruses high
+    with held notes; contemporary expression (appoggiaturas, short runs,
+    scoops, late light vibrato) instead of 꺾기.
+  * Repetition: each line type keeps a rhythm motif, identical chorus lines
+    always share their melody, the 3rd hook line echoes the 1st, and the
+    chorus' first two lines are the theme (주제 선율) the 국악기 plays in the
+    intro, interlude and outro.
+  * 국악 colour lives in the instruments: 대금·해금·가야금 themes and
+    pentatonic answers, a 가야금 loop in the hip-hop version, 장구 accents and
+    fills at section turns (K-pop: build-ups and the interlude drop).
+  * One version per genre, ordered by mood fit; `make_variations` turns a
+    chosen version into new variants of the same genre.
 
 Deterministic for a given seed: editing a line or regenerating a section only
 changes what was asked.
@@ -22,9 +26,10 @@ changes what was asked.
 
 import math
 import random
+import re
 from typing import Any, Dict, List, Optional, Tuple
 
-from fusion_genres import GENRES, MAJOR_STEPS, PENTATONIC, VARIATIONS
+from fusion_genres import GENRES, MAJOR_STEPS, PENTATONIC, RHYTHM_CELLS, VARIATIONS
 from fusion_lyrics import arrange_song
 from music_theory import NOTE_NAMES, NOTE_TO_SEMITONE
 from poem_mood import analyze_mood
@@ -39,6 +44,9 @@ VERSION_KEYS = ["A", "B", "C", "D", "E", "F"]
 
 # Drum-kit note numbers (GM). 장구: 쿵 41, 덕 37
 K, S, CL, HH, OH, CR, SH, RIM, JK, JD = 36, 38, 39, 42, 46, 49, 70, 75, 41, 37
+
+ROMAN = {"I": 0, "II": 1, "III": 2, "IV": 3, "V": 4, "VI": 5, "VII": 6}
+CHORD_RE = re.compile(r"^(VII|VI|IV|V|III|II|I|vii|vi|iv|v|iii|ii|i)(maj7|add9|sus4|sus2|m7|7|9)?(?:/(3|5))?$")
 
 
 def _rng(*parts: Any) -> random.Random:
@@ -146,8 +154,9 @@ class FusionComposer:
         title: Optional[str] = None,
         genres: Optional[List[str]] = None,
         preset_id: Optional[str] = None,
+        lyric_style: str = "modern",
     ) -> Dict[str, Any]:
-        arrangement = arrange_song(poem or song_lyrics or "", rebirth)
+        arrangement = arrange_song(poem or song_lyrics or "", rebirth, lyric_style=lyric_style)
         if not song_lyrics or not has_tags(song_lyrics):
             song_lyrics = arrangement["song_lyrics"]
         mood = arrangement["mood"]
@@ -166,6 +175,7 @@ class FusionComposer:
             "salts": {},
             "versions": {},
             "variation_round": 0,
+            "lyric_style": arrangement["lyric_style"],
         }
         for i, g in enumerate(order[:len(VERSION_KEYS)]):
             settings["versions"][VERSION_KEYS[i]] = {
@@ -178,7 +188,7 @@ class FusionComposer:
             "title": title or self._title_from(poem or song_lyrics),
             "genre": "fusion",
             "mood": mood["primary_theme"],
-            "scale_type": "pentatonic",
+            "scale_type": "diatonic",
             "vocal_range": settings["vocal_range"],
             "poem": {"text": poem, "form": arrangement["form"], "form_name": arrangement["form_name"],
                      "key_line": arrangement["key_line"], "preset_id": preset_id},
@@ -311,10 +321,51 @@ class FusionComposer:
             meta["melody_revision"] = meta.get("melody_revision", 1) + 1
         meta["requires_rerender"] = True
 
-    # ---------------------------------------------------------- pitch space
+    # ================================================================ harmony
+    @staticmethod
+    def parse_chord(spec: str) -> Dict[str, Any]:
+        m = CHORD_RE.match(spec.strip())
+        if not m:
+            raise ValueError(f"Bad chord spec: {spec}")
+        roman, ext, inv = m.group(1), m.group(2) or "", m.group(3)
+        return {"degree": ROMAN[roman.upper()], "ext": ext, "inversion": inv, "spec": spec}
+
+    def chord(self, do_pc: int, spec: str) -> Dict[str, Any]:
+        c = self.parse_chord(spec)
+        d = c["degree"]
+        third = d + 2
+        if c["ext"] == "sus4":
+            third = d + 3
+        elif c["ext"] == "sus2":
+            third = d + 1
+        idx = [d, third, d + 4]
+        color = []
+        if c["ext"] in ("7", "maj7", "m7"):
+            color = [d + 6]
+        elif c["ext"] == "9":
+            color = [d + 6, d + 8]
+        elif c["ext"] == "add9":
+            color = [d + 8]
+        rel = lambda i: MAJOR_STEPS[i % 7] + 12 * (i // 7)
+        core_pcs = [(do_pc + rel(i)) % 12 for i in idx]
+        color_pcs = [(do_pc + rel(i)) % 12 for i in color]
+        bass_i = {"3": third, "5": d + 4}.get(c["inversion"], d)
+        root_pc = (do_pc + rel(d)) % 12
+        bass_pc = (do_pc + rel(bass_i)) % 12
+        minor = d in (1, 2, 5) and c["ext"] not in ("sus4", "sus2")
+        name = NOTE_NAMES[root_pc] + ("m" if minor else "") + {"maj7": "maj7", "7": "7", "m7": "7", "9": "9",
+                                                                  "add9": "add9", "sus4": "sus4", "sus2": "sus2"}.get(c["ext"], "")
+        if d == 6 and not c["ext"]:
+            name = NOTE_NAMES[root_pc] + "dim"
+        if bass_pc != root_pc:
+            name += "/" + NOTE_NAMES[bass_pc]
+        return {"root_pc": root_pc, "bass_pc": bass_pc, "core": core_pcs, "color": color_pcs,
+                "pcs": core_pcs + color_pcs, "name": name}
+
+    # ============================================================ pitch space
     def _tonal(self, st, G, var) -> Dict[str, Any]:
         vr = VOCAL_RANGES[st["vocal_range"]]
-        mode = st["mode"]
+        mode = st["mode"] if G.get("mode_pref", "poem") == "poem" else G["mode_pref"]
         shift = G["key_shift"] + var.get("key_shift", 0)
         if st["key"] != "auto" and st["key"] in NOTE_TO_SEMITONE:
             pc = NOTE_TO_SEMITONE[st["key"]]
@@ -322,183 +373,282 @@ class FusionComposer:
             tonic = min((n for n in range(anchor - 6, anchor + 7) if n % 12 == pc), key=lambda n: abs(n - anchor))
         else:
             tonic = vr["center"] - 5 + shift
-            # keep the chorus inside the range
-            while tonic + 14 > vr["max"]:
+            while tonic + 15 > vr["max"]:
                 tonic -= 1
-            while tonic - 4 < vr["min"] - 3:
+            while tonic - 3 < vr["min"] - 2:
                 tonic += 1
         do_pc = (tonic - (0 if mode == "major" else 9)) % 12
         return {"tonic": tonic, "do_pc": do_pc, "mode": mode, "vr": vr,
                 "key_name": NOTE_NAMES[tonic % 12] + ("" if mode == "major" else "m")}
 
     @staticmethod
-    def _ladder(tonal, transpose=0) -> Tuple[List[int], int]:
+    def _ladder(tonal, transpose=0, scale=None) -> Tuple[List[int], int]:
         do_pc = (tonal["do_pc"] + transpose) % 12
         tonic = tonal["tonic"] + transpose
-        lad = [n for n in range(tonic - 14, tonic + 26) if (n - do_pc) % 12 in PENTATONIC]
+        steps = scale or MAJOR_STEPS
+        lad = [n for n in range(tonic - 16, tonic + 28) if (n - do_pc) % 12 in steps]
         return lad, lad.index(tonic)
 
-    @staticmethod
-    def _chord(do_pc: int, degree: int, seventh: bool) -> Dict[str, Any]:
-        idx = [degree, degree + 2, degree + 4] + ([degree + 6] if seventh else [])
-        rel = [MAJOR_STEPS[i % 7] + 12 * (i // 7) for i in idx]
-        root_pc = (do_pc + rel[0]) % 12
-        return {"degree": degree, "root_pc": root_pc, "pcs": [(do_pc + r) % 12 for r in rel], "rel": rel}
+    # ================================================================ rhythm
+    # 랩 벌스용 리듬 셀: 8분음 위주에 16분 잇단을 섞은 플로우
+    RAP_CELLS = {
+        1: [[0.5]],
+        2: [[0.5, 0.5], [0.25, 0.75]],
+        3: [[0.25, 0.25, 0.5], [0.5, 0.25, 0.75], [0.25, 0.5, 0.5]],
+        4: [[0.25, 0.25, 0.5, 0.5], [0.5, 0.25, 0.25, 0.5], [0.25, 0.25, 0.25, 0.75]],
+        5: [[0.25, 0.25, 0.5, 0.25, 0.75], [0.5, 0.25, 0.25, 0.25, 0.75]],
+    }
 
-    # ------------------------------------------------------------ rhythm
-    def _line_bars(self, line, G, sec_type, origin) -> int:
-        n = line["syllable_count"]
-        rap = bool(G.get("rap_verses")) and sec_type == "verse" and origin == "original"
-        spb = 3.6 if rap else G["syllables_per_beat"]
-        hold = 0.5 if rap else G["hold"]
-        beats = n / spb + hold
-        if beats <= 8.5:
-            return 2
-        if beats <= 12.5 and not rap:
-            return 3 if sec_type in ("verse", "bridge") else 4
-        return 4
+    def _rap(self, G, sec_type) -> bool:
+        return bool(G.get("rap_verses")) and sec_type == "verse"
 
-    def _line_rhythm(self, line, bars, G, sec_type, origin, rng) -> List[Tuple[float, float]]:
-        """(onset, duration) in beats from the start of the line, one per syllable."""
-        P = bars * 4.0
-        rap = bool(G.get("rap_verses")) and sec_type == "verse" and origin == "original"
-        g = 0.25 if rap else G["grid"]
-        hold = 0.5 if rap else G["hold"] + (0.5 if sec_type == "chorus" and G["grid"] >= 0.5 else 0.0)
+    def _estimate_beats(self, line, G, sec_type) -> float:
+        M = G["melody"]
+        rap = self._rap(G, sec_type)
         feet = [len(f) for f in line["eumbo"]] or [line["syllable_count"]]
-        n = sum(feet)
-        start = 0.0
-        if sec_type == "chorus" and G["grid"] <= 0.25 and rng.random() < 0.5:
-            start = 0.5  # K-pop: 반 박 늦게 들어가는 훅
-        content = max(g * n, P - hold - start)
-        weights = [k + 1.0 for k in feet]
-        tot = sum(weights)
-        windows = [max(g * k, _snap(content * w / tot, g)) for k, w in zip(feet, weights)]
-        # keep the windows inside the content area
-        over = sum(windows) - content
-        i = len(windows) - 1
-        while over > 1e-6 and i >= 0:
-            cut = min(over, windows[i] - g * feet[i])
-            windows[i] -= cut
-            over -= cut
-            i -= 1
-        max_step = {0.5: 1.0, 0.25: 0.5}.get(G["grid"], 1.0)
         if rap:
-            max_step = 0.25
-        out: List[Tuple[float, float]] = []
+            return 0.42 * sum(feet) + 0.25 * len(feet) + 1.0
+        lib = RHYTHM_CELLS[M["cells"]]
+        total = max(M["start_choices"].get(sec_type, [0.5]))
+        for k in feet:
+            cells = lib.get(k)
+            total += (sum(sum(c) for c in cells) / len(cells)) if cells else 0.3 * k + 0.5
+        total += sum(M["rest_choices"]) / len(M["rest_choices"]) * (len(feet) - 1)
+        return total + M["hold"].get(sec_type, 1.5)
+
+    def _line_bars(self, line, G, sec_type) -> int:
+        return 2 if self._estimate_beats(line, G, sec_type) <= 10.0 else 4
+
+    def _line_rhythm(self, line, nb, G, sec_type, motif, rng) -> List[Tuple[float, float]]:
+        """(onset, duration) per syllable, in beats from the line start.
+
+        Each 음보 gets a rhythm cell (short notes, foot-final syllable longer),
+        feet may be separated by short rests, the phrase can start on a pickup
+        and the last syllable is held. `motif` keeps the cells so later lines of
+        the same section type repeat the rhythm (pop repetition)."""
+        M = G["melody"]
+        P = nb * 4.0
+        rap = self._rap(G, sec_type)
+        feet = [len(f) for f in line["eumbo"]] or [line["syllable_count"]]
+        hold = 0.5 if rap else M["hold"].get(sec_type, 1.5)
+        if "start" not in motif:
+            motif["start"] = 0.0 if rap else rng.choice(M["start_choices"].get(sec_type, [0.5]))
+        start = motif["start"]
+        lib = RHYTHM_CELLS[M["cells"]]
+        cells, rests = [], []
+        for fi, k in enumerate(feet):
+            key = (fi, k)
+            if key not in motif.setdefault("cells", {}):
+                if rap:
+                    motif["cells"][key] = list(rng.choice(self.RAP_CELLS[k])) if k in self.RAP_CELLS \
+                        else [0.25] * (k - 1) + [0.5]
+                elif k in lib:
+                    motif["cells"][key] = list(rng.choice(lib[k]))
+                else:
+                    motif["cells"][key] = [0.25] * (k - 1) + [0.75]
+            cells.append(motif["cells"][key])
+            if fi < len(feet) - 1:
+                rkey = ("rest", fi)
+                if rkey not in motif:
+                    motif[rkey] = rng.choice((0.0, 0.25)) if rap else rng.choice(M["rest_choices"])
+                rests.append(motif[rkey])
+        body = sum(sum(c) for c in cells) + sum(rests)
+        avail = P - hold - start
+        factor = 1.0
+        if body > avail:
+            factor = avail / body
+        elif body < avail * 0.55 and not rap:
+            factor = min(1.5, (avail * 0.75) / body)
+        onsets, durs = [], []
         t = start
-        for k, w in zip(feet, windows):
-            q = g
-            step = math.floor((w / (k + 0.5)) / q) * q
-            while step < q and q > 0.125:
-                q /= 2
-                step = math.floor((w / (k + 0.5)) / q) * q
-            step = max(q, min(step, max_step))
-            onsets = [t + j * step for j in range(k)]
-            # dotted lilt (긴-짧은) on pairs, a Korean-pop favourite
-            if not rap and step == 0.5 and k >= 3 and rng.random() < 0.4:
-                for j in range(0, k - 1, 2):
-                    onsets[j + 1] = onsets[j] + 0.75 if j + 1 < k - 1 else onsets[j + 1]
-            for j in range(k):
-                nxt = onsets[j + 1] if j + 1 < k else t + w
-                out.append((onsets[j], max(0.1, nxt - onsets[j])))
-            t += w
-        # last syllable of the line is held to the end of the phrase (breath kept)
-        if out:
-            o, _ = out[-1]
-            out[-1] = (o, max(out[-1][1], P - o - 0.35))
+        for fi, cell in enumerate(cells):
+            for j, d in enumerate(cell):
+                onsets.append(t)
+                durs.append(d * factor)
+                t += d * factor
+            if fi < len(rests):
+                t += rests[fi] * factor
+        # quantize to the 16th grid (triplet cells at factor 1 keep their feel)
+        q = 0.25
+        out_on = []
+        for o in onsets:
+            qo = round(o / q) * q if abs(factor - 1.0) > 1e-6 or abs((o * 3) - round(o * 3)) > 1e-6 else o
+            if out_on and qo <= out_on[-1] + 1e-6:
+                qo = out_on[-1] + 0.125
+            out_on.append(qo)
+        out = []
+        for i, o in enumerate(out_on):
+            nxt = out_on[i + 1] if i + 1 < len(out_on) else P
+            if i == len(out_on) - 1:
+                d = P - o - 0.25
+                if rap:
+                    d = min(d, 1.0)  # 랩 라인 끝은 짧게 끊고 비트에 숨을 준다
+            else:
+                d = min(nxt - o, max(0.125, durs[i]))
+            out.append((o, max(0.1, d)))
         return out
 
-    # ------------------------------------------------------------- melody
-    def _contour(self, sec_type, li, n_lines, mode, is_final, rap, mod) -> Tuple[List[Tuple[float, float]], int]:
-        """Contour points [(x, pentatonic step)] and the end step."""
+    # ================================================================ melody
+    def _contour(self, sec_type, li, n_lines, M, is_final, mod) -> Tuple[List[Tuple[float, float]], float]:
+        """Contour in scale steps relative to the tonic, and the line's end target."""
         bump = 1 if mod == "up" else (-1 if mod == "down" else 0)
-        if rap:
-            return [(0.0, 1), (1.0, 1)], 0
-        if sec_type == "verse":
-            end = 3 if li % 2 == 0 and li != n_lines - 1 else 0
-            return [(0.0, 0), (0.45, 3 + bump), (1.0, end)], end
-        if sec_type == "pre":
-            return [(0.0, 1), (0.7, 4 + bump), (1.0, 4)], 4
-        if sec_type == "bridge":
-            return [(0.0, 2), (0.5, 4 + bump), (1.0, 3)], 3
-        # chorus: antecedent (A) / consequent (B)
-        part = li % 4
+        vc, cc = M["verse_center"] + bump, M["chorus_center"] + bump
         last = li == n_lines - 1
+        part = li % 4
+        if sec_type == "verse":
+            shapes = {
+                0: ([(0, vc - 1), (0.55, vc + 3), (1, vc + 1)], vc + 2),
+                1: ([(0, vc + 2), (0.5, vc + 1), (1, vc - 1)], vc - 1),
+                2: ([(0, vc), (0.5, vc + 3), (1, vc + 2)], vc + 4),
+                3: ([(0, vc + 2), (0.6, vc), (1, 0 if vc >= 2 else vc)], 2),
+            }
+            pts, end = shapes[part]
+            if last:
+                end = 2  # 3음(미/도)로 열어 두고 프리코러스로
+            return pts, end
+        if sec_type == "pre":
+            return [(0, vc + 1), (1, vc + 4)], vc + 4
+        if sec_type == "bridge":
+            return [(0, cc - 1), (0.6, cc + 1), (1, cc)], cc - 1
+        # chorus — hook: antecedent leaps up, consequent comes home
         if part in (0, 2):
-            end = 4 if not last else 0
-            return [(0.0, 3 + bump), (0.15, 5 + bump), (0.6, 4 + bump), (1.0, end)], end
-        end = 0 if (last or part == 3) else 2
-        if last and is_final:
-            end = 5  # 마지막 후렴은 높은 으뜸음으로 맺음
-        return [(0.0, 4 + bump), (0.5, 3 + bump), (1.0, end)], end
+            pts, end = [(0, cc - 1), (0.2, cc + 2), (1, cc)], cc
+        elif part == 1:
+            pts, end = [(0, cc + 1), (1, cc - 2)], cc - 2
+        else:
+            pts, end = [(0, cc + 1), (0.6, cc), (1, 7 if is_final else 4)], (7 if is_final else 4)
+        if last and part != 3:
+            end = 7 if is_final else 4
+        return pts, end
 
-    def _line_pitches(self, onsets, line, contour, end_step, ladder, ti, chords_at, rap, rng) -> List[int]:
+    def _line_melody(self, rhythm, line, sec_type, li, n_lines, is_final, chords, ladder, ti, G, rng, mod):
+        M = G["melody"]
+        rap = self._rap(G, sec_type)
+        pts, end_step = self._contour(sec_type, li, n_lines, M, is_final, mod)
+
         def target(x):
-            for (x0, y0), (x1, y1) in zip(contour, contour[1:]):
+            for (x0, y0), (x1, y1) in zip(pts, pts[1:]):
                 if x0 <= x <= x1:
                     return y0 + (y1 - y0) * ((x - x0) / (x1 - x0) if x1 > x0 else 0)
-            return contour[-1][1]
+            return pts[-1][1]
 
-        n = len(onsets)
-        span = (onsets[-1] - onsets[0]) or 1.0
-        steps: List[int] = []
-        prev = None
-        feet = line["eumbo"]
+        def chord_at(o):
+            return chords[min(len(chords) - 1, max(0, int(o // 4)))]
+
+        def idx_of(step):
+            return max(0, min(len(ladder) - 1, ti + int(round(step))))
+
+        n = len(rhythm)
+        o0, o1 = rhythm[0][0], rhythm[-1][0]
+        span = (o1 - o0) or 1.0
+        feet = line["eumbo"] or [line["syllables"]]
         foot_of = [fi for fi, f in enumerate(feet) for _ in f]
-        for i, o in enumerate(onsets):
-            x = (o - onsets[0]) / span
-            s = target(x)
+        pitches: List[int] = []
+        prev_i = None
+        for i, (o, d) in enumerate(rhythm):
+            x = (o - o0) / span
             if rap:
-                s = 2 if (i == 0 or foot_of[i] != foot_of[i - 1]) else (1 if rng.random() < 0.7 else 0)
-            elif i not in (0, n - 1) and rng.random() < 0.3:
-                s += rng.choice((-1, 1))
-            s = int(round(s))
-            if prev is not None and abs(s - prev) > 2 and not (i == 1 and contour[1][1] - contour[0][1] >= 2):
-                s = prev + (2 if s > prev else -2)
-            # strong beats prefer chord tones
-            if not rap and abs(o - round(o)) < 1e-6:
-                pcs = chords_at(o)
-                cand = [s, s + 1, s - 1]
-                for c in cand:
-                    j = ti + c
-                    if 0 <= j < len(ladder) and ladder[j] % 12 in pcs:
-                        s = c
+                # 멜로딕 랩: 펜타토닉 위에서 음보 첫 음은 높게, 안쪽은 오르내리고, 라인 끝은 내려앉는다
+                base = M["verse_center"]
+                first = i == 0 or foot_of[i] != foot_of[i - 1]
+                foot_last = i == n - 1 or foot_of[i + 1] != foot_of[i]
+                if i == n - 1:
+                    step = base - 2
+                elif first:
+                    step = base + (2 if foot_of[i] % 2 == 0 else 1)
+                elif foot_last:
+                    step = base + (-1 if foot_of[i] % 2 else 0)
+                else:
+                    step = base + (1 if i % 2 else 0)
+                idx = idx_of(step)
+                for k in (0, -1, 1, -2, 2):
+                    j = max(0, min(len(ladder) - 1, idx + k))
+                    if (ladder[j] - ladder[ti]) % 12 in (0, 3, 5, 7, 10, 2, 4, 9) and \
+                            (ladder[j] - ladder[ti]) % 12 in ((0, 3, 5, 7, 10) if G.get("mode_pref") == "minor" else (0, 2, 4, 7, 9)):
+                        idx = j
                         break
-            steps.append(s)
-            prev = s
-        steps[-1] = end_step
-        # repeated words within a line repeat their tune ("아리랑 아리랑")
-        pos = 0
-        starts = []
+                pitches.append(ladder[idx])
+                continue
+            tgt = target(x)
+            if i == n - 1:
+                tgt = end_step
+            cand = list(range(idx_of(tgt - 2), idx_of(tgt + 2) + 1))
+            beat = o % 4
+            strong = abs(beat - round(beat)) < 1e-6 and int(round(beat)) % 2 == 0
+            strong = strong or d >= 1.0 or i == n - 1 or (abs((o % 1) - 0.75) < 1e-6 and d >= 0.5)
+            ch = chord_at(o)
+            if strong:
+                tones = [c for c in cand if ladder[c] % 12 in ch["pcs"]]
+                # prefer 3rd / 5th / colour over the root, like contemporary toplines
+                pref = [c for c in tones if ladder[c] % 12 != ch["root_pc"]]
+                if i == n - 1:
+                    # 프레이즈 끝음: 베이스와 같은 음(슬래시 코드의 3음 베이스)·이끈음은 피해 안정감 있게
+                    tonic_pc = ladder[ti] % 12
+                    stable = [c for c in tones
+                              if ladder[c] % 12 != ch["bass_pc"] and (ladder[c] - tonic_pc) % 12 != 11]
+                    pref = [c for c in stable if ladder[c] % 12 != ch["root_pc"]] or stable or pref
+                cand = pref or tones or cand
+            if prev_i is not None and not strong and rng.random() < M["repeat_prob"] and prev_i in cand:
+                choice = prev_i
+            else:
+                def cost(c):
+                    leap = abs(c - prev_i) if prev_i is not None else 0
+                    semis = abs(ladder[c] - ladder[prev_i]) if prev_i is not None else 0
+                    tritone = 3.0 if semis == 6 else 0.0
+                    return abs(c - (ti + tgt)) + (0.9 * max(0, leap - 2)) + tritone + rng.random() * 0.4
+                choice = min(cand, key=cost)
+            pitches.append(ladder[choice])
+            prev_i = choice
+
+        # repeated words keep their tune ("아리랑 아리랑")
+        starts, pos = [], 0
         for f in feet:
             starts.append(pos)
             pos += len(f)
         for fi in range(1, len(feet)):
             if feet[fi] == feet[fi - 1] and fi != len(feet) - 1:
-                a, b = starts[fi - 1], starts[fi]
                 for k in range(len(feet[fi])):
-                    steps[b + k] = steps[a + k]
-        return [ladder[max(0, min(len(ladder) - 1, ti + s))] for s in steps]
+                    pitches[starts[fi] + k] = pitches[starts[fi - 1] + k]
+        return pitches
 
-    def _ornaments(self, notes, G, tonal, ladder, sec_type, rng) -> None:
-        orn = G["ornament"]
-        bpm_factor = 1.0
-        do_pc = tonal["do_pc"]
+    def _expressive(self, notes, G, ladder, sec_type, is_final, rng):
+        """Contemporary vocal expression: appoggiaturas, short runs, scoops, late vibrato."""
+        M = G["melody"]
+        out = []
+        vib = M["vibrato"]
         for i, n in enumerate(notes):
-            if n.get("rap"):
-                continue
             last = i == len(notes) - 1
-            pc_rel = (n["pitch"] - do_pc) % 12
-            if last and tonal["mode"] == "minor" and pc_rel == 0 and rng.random() < orn["kkeokgi_prob"]:
-                n["ornament"] = {"type": "toeseong", "depth": 1, "at": 0.55}   # 꺾기: 도 → 시
-            elif last and sec_type == "chorus" and G["grid"] <= 0.25 and rng.random() < orn["kkeokgi_prob"] * 0.6:
-                n["ornament"] = {"type": "toeseong", "depth": 2, "at": 0.7}    # 끝음 떨어뜨리기
-            elif n["duration"] * bpm_factor >= orn["yoseong_min_beats"]:
-                n["ornament"] = {"type": "yoseong", "depth": orn["yoseong_depth"], "rate": orn["rate"], "onset": 0.45}
-            elif i == 0 and sec_type == "chorus" and rng.random() < orn["grace_prob"]:
-                n["ornament"] = {"type": "grace_above", "depth": 2}
+            if n.get("rap"):
+                out.append(n)
+                continue
+            d = n["duration"]
+            pi = ladder.index(n["pitch"]) if n["pitch"] in ladder else None
+            # R&B run into the last note of a line
+            prev_p = out[-1]["pitch"] if out else n["pitch"]
+            up2_ok = pi is not None and abs(ladder[min(len(ladder) - 1, pi + 2)] - prev_p) <= 5
+            if last and up2_ok and d >= 2.0 and sec_type in ("chorus", "bridge") and \
+                    rng.random() < M["run_prob"] * (1.6 if is_final else 1.0):
+                up2, up1 = ladder[min(len(ladder) - 1, pi + 2)], ladder[min(len(ladder) - 1, pi + 1)]
+                out.append({**n, "pitch": up2, "duration": 0.24})
+                out.append({**n, "time": n["time"] + 0.25, "pitch": up1, "duration": 0.24, "lyric": "", "melisma": True})
+                n = {**n, "time": n["time"] + 0.5, "duration": d - 0.5, "lyric": "", "melisma": True}
+                d = n["duration"]
+            # appoggiatura: a step above on the beat, resolving down (발라드 감성)
+            elif not last and pi is not None and d >= 1.5 and sec_type in ("chorus", "pre") and \
+                    rng.random() < M["appoggiatura_prob"]:
+                upper = ladder[min(len(ladder) - 1, pi + 1)]
+                half = max(0.25, round(d * 0.4 / 0.25) * 0.25)
+                out.append({**n, "pitch": upper, "duration": half})
+                n = {**n, "time": n["time"] + half, "duration": d - half, "lyric": "", "melisma": True}
+                d = n["duration"]
+            if d >= vib["min_beats"]:
+                n["ornament"] = {"type": "yoseong", "depth": vib["depth"], "rate": vib["rate"], "onset": vib["onset"]}
+            elif sec_type == "chorus" and d >= 0.75 and rng.random() < M["scoop_prob"]:
+                n["ornament"] = {"type": "scoop", "depth": 1}
+            out.append(n)
+        return out
 
-    # -------------------------------------------------------- version build
+    # ======================================================== version build
     def _compose_version(self, project: Dict[str, Any], v: str) -> Dict[str, Any]:
         st = project["fusion_settings"]
         vs = st["versions"][v]
@@ -520,137 +670,109 @@ class FusionComposer:
             "drums": {"name": G["track_names"]["drums"], "instrument": G["instruments"]["drums"], "color": "#F59E0B", "notes": []},
             "gugak": {"name": G["track_names"]["gugak"], "instrument": G["instruments"]["gugak"], "color": "#F97316", "notes": []},
         }
-
         sections = project["sections"]
-        # bars for every sung line
-        line_bars = {}
-        for si, sec in enumerate(sections):
-            for li, line in enumerate(sec["lines"]):
-                line_bars[(si, li)] = self._line_bars(line, G, sec["type"], line.get("origin", sec["origin"]))
+        line_bars = {(si, li): self._line_bars(line, G, sec["type"])
+                     for si, sec in enumerate(sections) for li, line in enumerate(sec["lines"])}
 
-        # theme = first chorus' first two lines (fallback: first sung lines)
-        theme_src = next(((si, sec) for si, sec in enumerate(sections) if sec["type"] == "chorus" and sec["lines"]), None) \
-            or next(((si, sec) for si, sec in enumerate(sections) if sec["lines"]), None)
+        theme_src = next(((si, s) for si, s in enumerate(sections) if s["type"] == "chorus" and s["lines"]), None) \
+            or next(((si, s) for si, s in enumerate(sections) if s["lines"]), None)
         theme_lines = theme_src[1]["lines"][:2] if theme_src else []
-        theme_bars = sum(line_bars[(theme_src[0], i)] for i in range(len(theme_lines))) if theme_src else 4
-        theme_bars = max(4, theme_bars)
+        theme_bars = max(4, sum(line_bars[(theme_src[0], i)] for i in range(len(theme_lines)))) if theme_src else 4
 
-        hook_cache: Dict[str, Tuple[List[Tuple[float, float]], List[int]]] = {}
-        motif_cache: Dict[Tuple, List[Tuple[float, float]]] = {}
-        theme_notes: List[Dict[str, Any]] = []
-        layout = []
-        sheet = []
-        bar = 0
-        total_sung_sections = [s for s in sections if s["lines"]]
         final_idx = max((i for i, s in enumerate(sections) if s["type"] == "chorus" and s["lines"]), default=-1)
         mod_semis = G.get("final_chorus_modulation", 0)
-        if mod_semis and tonal["tonic"] + 12 + mod_semis + 2 > tonal["vr"]["max"] + 1:
-            mod_semis = 1 if tonal["tonic"] + 13 + 2 <= tonal["vr"]["max"] + 1 else 0
+        if mod_semis and tonal["tonic"] + 14 + mod_semis > tonal["vr"]["max"] + 1:
+            mod_semis = 0
 
-        pending_instrumental = []
+        motifs: Dict[str, Dict[str, Any]] = {}
+        hook_cache: Dict[str, List[Dict[str, Any]]] = {}
+        theme_notes: List[Dict[str, Any]] = []
+        layout, sheet, pending = [], [], []
+        occurrence: Dict[str, int] = {}
+        bar = 0
+        voicing_state = {"prev": None}
+
         for si, sec in enumerate(sections):
             st_type = sec["type"]
+            occurrence[st_type] = occurrence.get(st_type, 0) + 1
+            occ = occurrence[st_type]
             transpose = mod_semis if (mod_semis and si >= final_idx >= 0) else 0
+            do_pc = (tonal["do_pc"] + transpose) % 12
             ladder, ti = self._ladder(tonal, transpose)
             sec_salts = salts_v.get(sec["name"], {})
             hook_salts = salts_v.get("#hook", {})
-            prog_key = {"verse": "verse", "pre": "pre", "chorus": "chorus", "bridge": "bridge"}.get(st_type, "chorus")
+            prog_key = st_type if st_type in ("verse", "pre", "chorus", "bridge") else "chorus"
             prog = G["progressions"][tonal["mode"]][prog_key]
-            sec_start_bar = bar
-            lines_layout = []
+            sec_start = bar
+            ctx = {"type": st_type, "occ": occ, "final": si == final_idx, "mod": sec_salts.get("mod"),
+                   "pattern": pattern + sec_salts.get("chords", 0), "drum_var": sec_salts.get("drums", 0)}
+            lines_layout, lead_lines = [], []
 
             if not sec["lines"]:
                 n_bars = theme_bars + (2 if st_type == "outro" else 0)
-                chords = [self._chord((tonal["do_pc"] + transpose) % 12, prog[b % len(prog)], G["seventh"]) for b in range(n_bars)]
+                chords = [self.chord(do_pc, prog[b % len(prog)]) for b in range(n_bars)]
                 if st_type == "outro":
-                    chords[-1] = self._chord((tonal["do_pc"] + transpose) % 12, 0 if tonal["mode"] == "major" else 5, G["seventh"])
-                pending_instrumental.append((si, sec_start_bar, n_bars, transpose))
-                self._render_accompaniment(tracks, G, sec, st_type, sec_start_bar, n_bars, chords, tonal, transpose,
-                                           pattern + sec_salts.get("chords", 0), sec_salts.get("drums", 0), sec_salts.get("mod"), [])
+                    chords[-1] = self.chord(do_pc, "Iadd9" if tonal["mode"] == "major" else "vi7")
+                pending.append((si, bar, n_bars, transpose))
+                self._accompany(tracks, g, ctx, bar, chords, voicing_state, [])
                 bar += n_bars
             else:
-                chords_all = []
-                lead_lines = []
+                all_chords = []
                 for li, line in enumerate(sec["lines"]):
                     nb = line_bars[(si, li)]
                     line_start = bar * 4.0
-                    origin = line.get("origin", sec["origin"])
-                    rap = bool(G.get("rap_verses")) and st_type == "verse" and origin == "original"
-                    line_chords = [self._chord((tonal["do_pc"] + transpose) % 12, prog[(bar - sec_start_bar + b) % len(prog)], G["seventh"])
-                                   for b in range(nb)]
-                    chords_all += line_chords
-
-                    sig = (st_type, tuple(len(f) for f in line["eumbo"]), nb, rap)
-                    lead_salt = (hook_salts if st_type == "chorus" else sec_salts).get("lead", 0)
-                    if line.get("locked"):
-                        lead_salt = 0
+                    chords = [self.chord(do_pc, prog[(bar - sec_start + b) % len(prog)]) for b in range(nb)]
+                    all_chords += chords
+                    lead_salt = 0 if line.get("locked") else (hook_salts if st_type == "chorus" else sec_salts).get("lead", 0)
                     hook_key = f"{line['sung_text']}|{nb}|{transpose}"
                     if st_type == "chorus" and hook_key in hook_cache:
-                        rhythm, pitches = hook_cache[hook_key]
+                        notes = [dict(n, time=n["time"] + line_start) for n in hook_cache[hook_key]]
                     else:
-                        if sig in motif_cache:
-                            rhythm = motif_cache[sig]
-                        else:
-                            rhythm = self._line_rhythm(line, nb, G, st_type, origin,
-                                                       _rng(seed, g, "rhythm", sig, rhy_salt, lead_salt))
-                            motif_cache[sig] = rhythm
-                        contour, end_step = self._contour(st_type, li, len(sec["lines"]), tonal["mode"],
-                                                          si == final_idx, rap, sec_salts.get("mod"))
-                        prng = _rng(seed, g, "melody", st_type, li, line["sung_text"] if st_type != "chorus" else f"hook{li % 4}",
-                                    mel_salt, lead_salt)
-
-                        def chords_at(o, _lc=line_chords):
-                            return set(_lc[min(len(_lc) - 1, int(o // 4))]["pcs"])
-
-                        pitches = self._line_pitches([o for o, _ in rhythm], line, contour, end_step, ladder, ti,
-                                                     chords_at, rap, prng)
-                        # hook motif: the 3rd chorus line echoes the 1st when the shape matches
-                        if st_type == "chorus" and li % 4 == 2 and sec["lines"][li - 2]["eumbo"] and \
-                                [len(f) for f in sec["lines"][li - 2]["eumbo"]] == [len(f) for f in line["eumbo"]]:
-                            prev_key = f"{sec['lines'][li - 2]['sung_text']}|{line_bars[(si, li - 2)]}|{transpose}"
-                            if prev_key in hook_cache:
-                                pitches = list(hook_cache[prev_key][1])
-                                pitches[-1] = ladder[max(0, min(len(ladder) - 1, ti + end_step))]
+                        mkey = f"{st_type}|{li % 4}|{nb}"
+                        motif = motifs.setdefault(mkey, {})
+                        rhythm = self._line_rhythm(line, nb, G, st_type, motif,
+                                                   _rng(seed, g, "rhythm", mkey, rhy_salt, lead_salt))
+                        prng = _rng(seed, g, "melody", st_type, li,
+                                    line["sung_text"] if st_type != "chorus" else f"hook{li % 4}", mel_salt, lead_salt)
+                        pitches = self._line_melody(rhythm, line, st_type, li, len(sec["lines"]), si == final_idx,
+                                                    chords, ladder, ti, G, prng, ctx["mod"])
+                        # the 3rd hook line echoes the 1st when the shape matches (motif repetition)
+                        if st_type == "chorus" and li % 4 == 2:
+                            first = sec["lines"][li - 2]
+                            fkey = f"{first['sung_text']}|{line_bars[(si, li - 2)]}|{transpose}"
+                            if fkey in hook_cache and [len(f) for f in first["eumbo"]] == [len(f) for f in line["eumbo"]]:
+                                src = [n for n in hook_cache[fkey] if n.get("lyric")]
+                                pitches = [n["pitch"] for n in src][:len(pitches)] + pitches[len(src):]
+                        rap = self._rap(G, st_type)
+                        rel = [{"pitch": p, "time": o, "duration": d, "velocity": 88 if i == 0 else 80, "lyric": syl,
+                                **({"rap": True} if rap else {})}
+                               for i, ((o, d), p, syl) in enumerate(zip(rhythm, pitches, line["syllables"]))]
+                        rel = self._expressive(rel, G, ladder, st_type, si == final_idx,
+                                               _rng(seed, g, "expr", st_type, li % 4, mel_salt, lead_salt))
                         if st_type == "chorus":
-                            hook_cache[hook_key] = (rhythm, pitches)
-
-                    notes = []
-                    for (o, d), p, syl in zip(rhythm, pitches, line["syllables"]):
-                        notes.append({"pitch": p, "time": line_start + o, "duration": max(0.12, d * (0.92 if d < 1 else 0.96)),
-                                      "velocity": 88 if (o == rhythm[0][0]) else 80, "lyric": syl,
-                                      **({"rap": True} if rap else {})})
-                    self._ornaments(notes, G, tonal, ladder, st_type, _rng(seed, g, "orn", si, li, mel_salt))
-                    if sec_salts.get("mod") == "up":
-                        for nn in notes:
-                            nn["velocity"] = min(120, nn["velocity"] + 8)
-                    elif sec_salts.get("mod") == "down":
-                        for nn in notes:
-                            nn["velocity"] = max(40, nn["velocity"] - 10)
+                            hook_cache[hook_key] = rel
+                        notes = [dict(n, time=n["time"] + line_start) for n in rel]
+                    energy = {"up": 8, "down": -10}.get(ctx["mod"], 0)
+                    for n in notes:
+                        n["velocity"] = max(40, min(118, n["velocity"] + energy))
                     tracks["lead"]["notes"].extend(notes)
                     lead_lines.append((line_start, line_start + nb * 4.0, notes))
-                    lines_layout.append({"start_beat": round(line_start, 4), "end_beat": round(line_start + nb * 4.0, 4),
-                                         "bars": nb})
+                    lines_layout.append({"start_beat": round(line_start, 4), "end_beat": round(line_start + nb * 4.0, 4), "bars": nb})
                     bar += nb
-
                 if theme_src and si == theme_src[0]:
                     t0 = lead_lines[0][0]
-                    for (ls, le, ns) in lead_lines[:2]:
+                    for (_, _, ns) in lead_lines[:2]:
                         for n in ns:
-                            theme_notes.append({k: val for k, val in n.items() if k not in ("lyric", "rap")} | {"time": n["time"] - t0})
-                self._render_accompaniment(tracks, G, sec, st_type, sec_start_bar, bar - sec_start_bar, chords_all, tonal,
-                                           transpose, pattern + sec_salts.get("chords", 0), sec_salts.get("drums", 0),
-                                           sec_salts.get("mod"), lead_lines)
+                            theme_notes.append({k: val for k, val in n.items() if k not in ("lyric", "rap", "melisma")} | {"time": n["time"] - t0})
+                self._accompany(tracks, g, ctx, sec_start, all_chords, voicing_state, lead_lines)
+                self._gugak_answers(tracks["gugak"]["notes"], g, ctx, lead_lines, tonal, transpose)
 
-            for b in range(sec_start_bar, bar):
+            for b in range(sec_start, bar):
                 sheet.append({"measure": b + 1, "section": sec["name"],
-                              "chord": self._chord_name((tonal["do_pc"] + transpose) % 12,
-                                                        (G["progressions"][tonal["mode"]][prog_key])[(b - sec_start_bar) % len(prog)],
-                                                        G["seventh"])})
-            layout.append({"name": sec["name"], "start_measure": sec_start_bar, "measures": bar - sec_start_bar,
-                           "lines": lines_layout})
+                              "chord": self.chord(do_pc, prog[(b - sec_start) % len(prog)])["name"]})
+            layout.append({"name": sec["name"], "start_measure": sec_start, "measures": bar - sec_start, "lines": lines_layout})
 
-        # 국악기 theme in intro / interlude / outro
-        for si, start_bar, n_bars, transpose in pending_instrumental:
+        for si, start_bar, n_bars, transpose in pending:
             self._render_theme(tracks["gugak"]["notes"], theme_notes, start_bar * 4.0, n_bars, G, tonal, transpose,
                                sections[si]["type"])
 
@@ -661,436 +783,460 @@ class FusionComposer:
                 n["duration"] = round(n["duration"], 4)
             t["notes"].sort(key=lambda n: (n["time"], n["pitch"]))
         self._swing(tracks, G)
+        self._tidy(tracks, bar * 4.0)
         self._add_slides(tracks["lead"]["notes"])
 
         return {
-            "variant_type": g,
-            "variant_name": vs.get("label", G["name"]),
-            "genre": g,
-            "genre_name": G["name"],
-            "fit": vs.get("fit"),
-            "reason": vs.get("reason", ""),
-            "direction": G["direction"],
-            "recommended_use": G["recommended_use"],
-            "key_name": tonal["key_name"],
-            "final_note": tonal["key_name"],
-            "mode": tonal["mode"],
-            "bpm": bpm,
-            "total_measures": bar,
-            "final_chorus_modulation": mod_semis,
-            "layout": layout,
-            "instruments": {k: t["instrument"] for k, t in tracks.items()},
-            "tracks": tracks,
-            "sheet_chords": sheet,
-            "var": var,
+            "variant_type": g, "variant_name": vs.get("label", G["name"]), "genre": g, "genre_name": G["name"],
+            "fit": vs.get("fit"), "reason": vs.get("reason", ""), "direction": G["direction"],
+            "recommended_use": G["recommended_use"], "key_name": tonal["key_name"], "final_note": tonal["key_name"],
+            "mode": tonal["mode"], "bpm": bpm, "total_measures": bar, "final_chorus_modulation": mod_semis,
+            "layout": layout, "instruments": {k: t["instrument"] for k, t in tracks.items()},
+            "tracks": tracks, "sheet_chords": sheet, "var": var,
         }
 
+    # ======================================================== accompaniment
     @staticmethod
-    def _chord_name(do_pc, degree, seventh):
-        root = NOTE_NAMES[(do_pc + MAJOR_STEPS[degree]) % 12]
-        minor = degree in (1, 2, 5)
-        if degree == 6:
-            return root + "m7b5" if seventh else root + "dim"
-        if seventh:
-            return root + ("m7" if minor else ("7" if degree == 4 else "maj7"))
-        return root + ("m" if minor else "")
-
-    # -------------------------------------------------------- accompaniment
-    @staticmethod
-    def _voicing(chord, low=58, high=72, extra_top=False):
-        notes = []
-        for pc in chord["pcs"]:
-            n = low + ((pc - low) % 12)
-            if n > high:
-                n -= 12
-            notes.append(n)
-        notes = sorted(set(notes))
-        if extra_top:
-            notes.append(notes[0] + 12)
-        return notes
+    def _voice_lead(pcs, prev, low, high):
+        """Close voicing of the pitch classes nearest to the previous voicing."""
+        best, best_cost = None, None
+        for base in range(low, high - 6):
+            notes = []
+            for pc in pcs:
+                n = base + ((pc - base) % 12)
+                notes.append(n)
+            notes = sorted(set(notes))
+            if notes[-1] > high:
+                continue
+            cost = abs(sum(notes) / len(notes) - (sum(prev) / len(prev) if prev else (low + high) / 2))
+            if best_cost is None or cost < best_cost:
+                best, best_cost = notes, cost
+        return best or sorted(low + ((pc - low) % 12) for pc in pcs)
 
     @staticmethod
-    def _bass_note(chord, low=36):
-        return low + ((chord["root_pc"] - low) % 12)
+    def _bass_pitch(pc, low=36):
+        return low + ((pc - low) % 12)
 
-    def _render_accompaniment(self, tracks, G, sec, st_type, start_bar, n_bars, chords, tonal, transpose,
-                              pattern, drum_salt, mod, lead_lines):
-        g = [k for k, v in GENRES.items() if v is G][0]
-        ch, bs, dr, gg = (tracks[k]["notes"] for k in ("chords", "bass", "drums", "gugak"))
-        vel_boost = 8 if mod == "up" else (-12 if mod == "down" else 0)
-        is_final = sec.get("final")
-        for b in range(n_bars):
+    def _accompany(self, tracks, g, ctx, start_bar, chords, vstate, lead_lines):
+        ch, bs, dr = tracks["chords"]["notes"], tracks["bass"]["notes"], tracks["drums"]["notes"]
+        st, occ, final, pat = ctx["type"], ctx["occ"], ctx["final"], ctx["pattern"]
+        energy = {"intro": 0.75, "verse": 0.8 if occ == 1 else 0.88, "pre": 0.9, "chorus": 1.0 if occ == 1 else 1.06,
+                  "interlude": 0.95, "bridge": 0.85, "outro": 0.75}.get(st, 0.9)
+        if final:
+            energy = 1.1
+        if ctx["mod"] == "up":
+            energy += 0.08
+        elif ctx["mod"] == "down":
+            energy -= 0.12
+
+        def vel(x):
+            return int(max(24, min(120, x * energy)))
+
+        n_bars = len(chords)
+        for b, c in enumerate(chords):
             t0 = (start_bar + b) * 4.0
-            c = chords[b] if b < len(chords) else chords[-1]
-            nxt = chords[b + 1] if b + 1 < len(chords) else c
-            voi = self._voicing(c)
-            root = self._bass_note(c)
+            nxt = chords[b + 1] if b + 1 < n_bars else c
             first, last = b == 0, b == n_bars - 1
+            bass = self._bass_pitch(c["bass_pc"])
+            nbass = self._bass_pitch(nxt["bass_pc"])
+            # passing tone toward the next bass note (step-wise, never root-fifth)
+            pass_pc = None
+            if abs(nbass - bass) >= 3:
+                pass_pc = nbass + (-1 if nbass > bass else 1) * (1 if (nbass - bass) % 2 else 2)
 
-            # ---------------- chords
             if g == "ballad_ost":
-                if st_type in ("chorus",) or (st_type == "interlude"):
-                    ch.append({"pitch": root + 12, "time": t0, "duration": 1.9, "velocity": 60 + vel_boost})
-                    ch.append({"pitch": root + 12, "time": t0 + 2, "duration": 1.9, "velocity": 56 + vel_boost})
-                    for beat in range(4):
-                        for p in self._voicing(c, 60, 74, extra_top=True):
-                            ch.append({"pitch": p, "time": t0 + beat, "duration": 0.9, "velocity": (66 if beat in (0, 2) else 56) + vel_boost})
-                elif st_type == "pre":
-                    for k in range(8):
-                        for p in voi:
-                            ch.append({"pitch": p, "time": t0 + k * 0.5, "duration": 0.45, "velocity": 50 + k * 2 + vel_boost})
-                else:
-                    arp = [root + 12, root + 19] + voi + [voi[1]]
-                    order = [0, 1, 2, 3, 4, 3, 2, 1] if pattern % 2 == 0 else [0, 2, 1, 3, 2, 4, 3, 1]
-                    for k, oi in enumerate(order):
-                        p = arp[oi % len(arp)]
-                        ch.append({"pitch": p, "time": t0 + k * 0.5, "duration": 0.9 if k < 7 else 0.5, "velocity": 52 + vel_boost})
-            elif g == "indie_acoustic":
-                gv = self._voicing(c, 52, 67)
-                groot = 40 + ((c["root_pc"] - 40) % 12)
-                if st_type in ("chorus", "pre", "interlude"):
-                    strums = [(0, "d"), (1, "d"), (1.5, "u"), (2.5, "u"), (3, "d"), (3.5, "u")] if pattern % 2 == 0 else \
-                             [(0, "d"), (0.75, "u"), (1.5, "d"), (2.5, "d"), (3.25, "u")]
-                    for i, (pos, d) in enumerate(strums):
-                        nxt_pos = strums[i + 1][0] if i + 1 < len(strums) else 4
-                        chord_notes = [groot] + gv if d == "d" else list(reversed(gv))
-                        for k, p in enumerate(chord_notes):
-                            ch.append({"pitch": p, "time": t0 + pos + k * 0.02, "duration": max(0.2, nxt_pos - pos - 0.05),
-                                       "velocity": (72 if d == "d" else 58) + vel_boost})
-                else:
-                    seq = [groot, gv[1], gv[2], gv[-1], gv[2], gv[1], groot + 7, gv[2]]
+                voi = self._voice_lead(c["core"] + c["color"][:1], vstate["prev"], 58, 76)
+                vstate["prev"] = voi
+                lh = bass + 12
+                if st in ("intro", "verse", "outro") or (st == "bridge" and b % 2 == 0):
+                    ch.append({"pitch": lh, "time": t0, "duration": 3.9, "velocity": vel(56)})
+                    seq = [voi[0], voi[1], voi[-1], voi[1], voi[2 % len(voi)], voi[1], voi[-1], voi[1]] if pat % 2 == 0 else \
+                          [voi[1], voi[0], voi[2 % len(voi)], voi[-1], voi[2 % len(voi)], voi[0], voi[1], voi[-1]]
                     for k, p in enumerate(seq):
-                        ch.append({"pitch": p, "time": t0 + k * 0.5, "duration": 0.9, "velocity": 56 + vel_boost})
+                        ch.append({"pitch": p, "time": t0 + 0.5 * k, "duration": 1.2, "velocity": vel(50 if k % 2 else 56)})
+                else:
+                    ch.append({"pitch": lh - 12, "time": t0, "duration": 2.4, "velocity": vel(58)})
+                    ch.append({"pitch": lh, "time": t0, "duration": 2.4, "velocity": vel(52)})
+                    hits = [(0, 1.4, 64), (1.5, 0.9, 52), (2.5, 1.4, 58)] if st != "pre" else [(0, 1.9, 58), (2, 1.9, 56)]
+                    for pos, dur, vv in hits:
+                        for p in voi + ([voi[0] + 12] if st == "chorus" else []):
+                            ch.append({"pitch": p, "time": t0 + pos, "duration": dur, "velocity": vel(vv)})
+                if st in ("pre", "chorus", "bridge") or (st == "verse" and occ > 1) or (st == "outro" and first):
+                    sv = self._voice_lead(c["core"], None, 55, 70)
+                    for p in sv:
+                        ch.append({"pitch": p, "time": t0, "duration": 3.95, "velocity": vel(40 if st != "chorus" else 46),
+                                   "inst": "strings"})
+                    if final:
+                        top = max(sv) + 12
+                        ch.append({"pitch": top, "time": t0, "duration": 3.95, "velocity": vel(36), "inst": "strings"})
+                # bass
+                if (st == "verse" and occ > 1) or st in ("pre", "bridge"):
+                    bs.append({"pitch": bass, "time": t0, "duration": 3.4 if pass_pc else 3.9, "velocity": vel(72)})
+                    if pass_pc:
+                        bs.append({"pitch": pass_pc, "time": t0 + 3.5, "duration": 0.45, "velocity": vel(60)})
+                elif st in ("chorus", "interlude"):
+                    bs.append({"pitch": bass, "time": t0, "duration": 2.4, "velocity": vel(80)})
+                    bs.append({"pitch": bass, "time": t0 + 2.5, "duration": 0.95 if pass_pc else 1.45, "velocity": vel(66)})
+                    if pass_pc:
+                        bs.append({"pitch": pass_pc, "time": t0 + 3.5, "duration": 0.45, "velocity": vel(60)})
+                elif st == "outro" and first:
+                    bs.append({"pitch": bass, "time": t0, "duration": 3.9, "velocity": vel(64)})
+
+            elif g == "hiphop_lofi":
+                voi = self._voice_lead(c["pcs"][1:] if len(c["pcs"]) >= 4 else c["pcs"], vstate["prev"], 57, 74)
+                vstate["prev"] = voi
+                hits = [(0, 1.4, 56), (2.5, 0.9, 48)] if pat % 2 == 0 else [(0, 0.9, 56), (1.5, 0.5, 44), (2.75, 1.1, 50)]
+                if st == "chorus":
+                    hits = hits + [(3.5, 0.4, 42)]
+                for pos, dur, vv in hits:
+                    for p in voi:
+                        ch.append({"pitch": p, "time": t0 + pos, "duration": dur, "velocity": vel(vv)})
+                if st != "intro" or b >= n_bars // 2:
+                    if st == "bridge":
+                        bs.append({"pitch": bass, "time": t0, "duration": 3.8, "velocity": vel(84)})
+                    else:
+                        for pos, dur, vv in ((0, 1.6, 90), (1.75, 0.6, 70), (2.5, 0.9, 82)):
+                            bs.append({"pitch": bass, "time": t0 + pos, "duration": dur, "velocity": vel(vv)})
+
             elif g == "kpop_fusion":
-                if st_type in ("chorus", "interlude", "bridge", "intro", "outro"):
-                    for p in self._voicing(c, 60, 75):
-                        ch.append({"pitch": p, "time": t0, "duration": 3.9, "velocity": 44 + vel_boost})
-                if st_type in ("chorus", "interlude"):
+                voi = self._voice_lead(c["core"], vstate["prev"], 60, 76)
+                vstate["prev"] = voi
+                if st in ("chorus", "interlude", "bridge", "intro", "outro", "pre"):
+                    for p in voi:
+                        ch.append({"pitch": p, "time": t0, "duration": 3.9, "velocity": vel(40), "inst": "pad"})
+                if st in ("chorus", "interlude"):
                     for pos in (0.5, 1.5, 2.5, 3.5):
                         for p in voi:
-                            ch.append({"pitch": p + 12, "time": t0 + pos, "duration": 0.22, "velocity": 62 + vel_boost})
-                elif st_type in ("verse", "pre"):
-                    poss = [0, 0.75, 1.5, 2.5, 3.25] if pattern % 2 == 0 else [0, 0.5, 1.25, 2, 2.75, 3.5]
+                            ch.append({"pitch": p + 12, "time": t0 + pos, "duration": 0.2, "velocity": vel(60)})
+                elif st in ("verse", "pre"):
+                    poss = [0, 0.75, 1.5, 2.5, 3.25] if pat % 2 == 0 else [0.5, 1.25, 2, 2.75, 3.5]
                     for pos in poss:
                         for p in voi:
-                            ch.append({"pitch": p + 12, "time": t0 + pos, "duration": 0.2,
-                                       "velocity": (58 if st_type == "verse" else 64) + vel_boost})
-            else:  # hiphop_lofi
-                lv = self._voicing(c, 57, 72)
-                for pos, dur, vel in ((0, 1.4, 58), (2.5, 0.9, 50)) if pattern % 2 == 0 else ((0, 0.9, 58), (1.5, 0.6, 46), (3, 0.9, 52)):
-                    for p in lv:
-                        ch.append({"pitch": p, "time": t0 + pos, "duration": dur, "velocity": vel + vel_boost})
+                            ch.append({"pitch": p + 12, "time": t0 + pos, "duration": 0.2, "velocity": vel(54)})
+                if st in ("chorus", "interlude"):
+                    for pos, dur in ((0, 0.6), (0.75, 0.5), (1.5, 0.4), (2, 0.6), (2.75, 0.5), (3.5, 0.4)):
+                        bs.append({"pitch": bass + (12 if pos in (0.75, 2.75) else 0), "time": t0 + pos, "duration": dur, "velocity": vel(86)})
+                elif st in ("verse", "pre"):
+                    for pos, dur in ((0, 0.7), (0.75, 0.5), (2.5, 0.7), (3.5, 0.4)):
+                        bs.append({"pitch": bass, "time": t0 + pos, "duration": dur, "velocity": vel(82)})
+                elif st == "bridge":
+                    bs.append({"pitch": bass, "time": t0, "duration": 3.8, "velocity": vel(76)})
 
-            # ---------------- bass
-            approach = self._bass_note(nxt) + (1 if self._bass_note(nxt) < root else -1) * 2
-            if g == "ballad_ost":
-                if st_type in ("chorus", "interlude"):
-                    bs += [{"pitch": root, "time": t0, "duration": 1.4, "velocity": 84},
-                           {"pitch": root, "time": t0 + 1.5, "duration": 0.45, "velocity": 70},
-                           {"pitch": root + 7, "time": t0 + 2, "duration": 1.4, "velocity": 76},
-                           {"pitch": approach, "time": t0 + 3.5, "duration": 0.45, "velocity": 66}]
-                elif st_type == "pre":
-                    bs += [{"pitch": root, "time": t0, "duration": 1.9, "velocity": 76}, {"pitch": root, "time": t0 + 2, "duration": 1.9, "velocity": 72}]
-                elif st_type != "intro" or b >= n_bars // 2:
-                    bs.append({"pitch": root, "time": t0, "duration": 3.9, "velocity": 72})
-            elif g == "indie_acoustic":
-                if st_type not in ("intro",):
-                    bs += [{"pitch": root, "time": t0, "duration": 0.95, "velocity": 78},
-                           {"pitch": root, "time": t0 + 1.5, "duration": 0.45, "velocity": 64},
-                           {"pitch": root + 7, "time": t0 + 2, "duration": 0.95, "velocity": 72},
-                           {"pitch": approach, "time": t0 + 3.5, "duration": 0.45, "velocity": 62}]
-            elif g == "kpop_fusion":
-                if st_type in ("chorus", "interlude"):
-                    for k in range(8):
-                        bs.append({"pitch": root + (12 if k % 2 else 0), "time": t0 + k * 0.5, "duration": 0.4, "velocity": 86})
-                elif st_type == "bridge":
-                    bs.append({"pitch": root, "time": t0, "duration": 3.8, "velocity": 76})
-                elif st_type in ("verse", "pre", "outro"):
-                    for pos, d in ((0, 0.6), (0.75, 0.4), (1.5, 0.4), (2.5, 0.6), (3.5, 0.4)):
-                        bs.append({"pitch": root, "time": t0 + pos, "duration": d, "velocity": 82})
-            else:
-                if st_type != "intro" or b >= 1:
-                    bs += [{"pitch": root, "time": t0, "duration": 1.4, "velocity": 80},
-                           {"pitch": root + 7, "time": t0 + 1.75, "duration": 0.5, "velocity": 64},
-                           {"pitch": root, "time": t0 + 2.5, "duration": 0.9, "velocity": 72},
-                           {"pitch": approach, "time": t0 + 3.5, "duration": 0.45, "velocity": 60}]
+            else:  # indie_acoustic
+                gv = self._voice_lead(c["core"] + c["color"][:1], vstate["prev"], 52, 69)
+                vstate["prev"] = gv
+                gbass = 40 + ((c["bass_pc"] - 40) % 12)
+                if st in ("chorus", "interlude") or (st == "pre" and last):
+                    strums = [(0, "d"), (1, "d"), (1.5, "u"), (2.5, "u"), (3, "d"), (3.5, "u")] if pat % 2 == 0 else \
+                             [(0, "d"), (0.75, "u"), (1.5, "d"), (2.5, "d"), (3.25, "u")]
+                    for i, (pos, dr_) in enumerate(strums):
+                        nxt_pos = strums[i + 1][0] if i + 1 < len(strums) else 4
+                        notes = [gbass] + gv if dr_ == "d" else list(reversed(gv))
+                        for k, p in enumerate(notes):
+                            ch.append({"pitch": p, "time": t0 + pos + k * 0.018, "duration": max(0.2, nxt_pos - pos - 0.05),
+                                       "velocity": vel(66 if dr_ == "d" else 52)})
+                else:
+                    seq = [gbass, gv[0], gv[1], gv[-1], gbass + 12 if gbass + 12 < gv[-1] else gv[1], gv[1], gv[-1], gv[0]]
+                    for k, p in enumerate(seq):
+                        ch.append({"pitch": p, "time": t0 + 0.5 * k, "duration": 1.2, "velocity": vel(52 if k % 2 else 58)})
+                if (st == "verse" and occ > 1) or st in ("chorus", "interlude", "bridge", "pre"):
+                    bs.append({"pitch": bass, "time": t0, "duration": 1.4, "velocity": vel(76)})
+                    bs.append({"pitch": bass, "time": t0 + 2.5, "duration": 0.9 if pass_pc else 1.4, "velocity": vel(66)})
+                    if pass_pc:
+                        bs.append({"pitch": pass_pc, "time": t0 + 3.5, "duration": 0.45, "velocity": vel(58)})
 
-            # ---------------- drums (with 장구)
-            self._drum_bar(dr, g, st_type, t0, first, last, is_final, pattern + drum_salt, vel_boost, b, n_bars)
+            self._drums(dr, g, ctx, t0, b, n_bars, vel)
 
-        # ---------------- 국악기 answers / doubling during sung sections
-        if lead_lines:
-            self._render_gugak_answers(gg, g, st_type, lead_lines, tonal, transpose, pattern)
+    def _drums(self, dr, g, ctx, t0, b, n_bars, vel):
+        st, occ, final = ctx["type"], ctx["occ"], ctx["final"]
+        first, last = b == 0, b == n_bars - 1
 
-    def _drum_bar(self, dr, g, st, t0, first, last, is_final, pat, vb, b, n_bars):
-        def hit(p, pos, vel, dur=0.2):
-            dr.append({"pitch": p, "time": t0 + pos, "duration": dur, "velocity": max(20, min(127, vel + vb))})
+        def hit(p, pos, v, dur=0.2):
+            dr.append({"pitch": p, "time": t0 + pos, "duration": dur, "velocity": vel(v)})
 
-        def janggu(pos, stroke, vel):
+        def janggu(pos, stroke, v):
             if stroke == "덩":
-                hit(JK, pos, vel)
-                hit(JD, pos, int(vel * 0.9))
+                hit(JK, pos, v)
+                hit(JD, pos, int(v * 0.9))
             elif stroke == "쿵":
-                hit(JK, pos, vel)
+                hit(JK, pos, v)
             elif stroke == "덕":
-                hit(JD, pos, vel)
+                hit(JD, pos, v)
             elif stroke == "기덕":
-                hit(JD, pos, int(vel * 0.5), 0.1)
-                hit(JD, pos + 0.125, vel)
+                hit(JD, pos, int(v * 0.5), 0.1)
+                hit(JD, pos + 0.125, v)
+            elif stroke == "더러러":
+                for k in range(4):
+                    hit(JD, pos + k * 0.125, int(v * (0.9 - 0.1 * k)), 0.1)
+
+        def janggu_fill(v=70):
+            # 장구 맺음 가락: 기덕 쿵 더러러러 — 구간이 넘어가는 마지막 마디
+            janggu(2, "기덕", v)
+            janggu(2.5, "쿵", v)
+            janggu(3, "더러러", v)
+            janggu(3.5, "덕", v + 6)
 
         if g == "ballad_ost":
-            if st == "intro" or (st == "verse" and b < 2 and n_bars <= 8):
+            if st in ("intro",) or (st == "verse" and occ == 1):
                 return
-            if st == "verse":
-                hit(RIM, 1, 44)
-                hit(RIM, 3, 44)
-                if n_bars > 8 or b >= 2:
-                    hit(K, 0, 62)
-                    hit(K, 2.5, 50)
-                    for k in range(8):
-                        hit(HH, k * 0.5, 34 if k % 2 else 42)
-            elif st == "pre":
-                hit(K, 0, 64)
-                hit(K, 2, 58)
-                janggu(0, "쿵", 58)
-                janggu(2.5, "덕", 54)
-                hit(RIM, 1, 46)
-                hit(RIM, 3, 46)
-                if last:
-                    for k in range(4):
-                        hit(S, 3 + k * 0.25, 50 + k * 8)
-            elif st in ("chorus", "interlude"):
-                if first:
-                    hit(CR, 0, 82, 1.5)
-                hit(K, 0, 86)
-                hit(K, 2.5, 64)
-                hit(K, 3 if pat % 2 else 2, 72)
-                hit(S, 1, 80)
-                hit(S, 3, 82)
-                for k in range(8):
-                    hit(HH, k * 0.5, 50 if k % 2 == 0 else 38)
-                if is_final and b % 2 == 1:
-                    hit(OH, 3.5, 56)
-                if last and st == "chorus":
-                    for k in range(4):
-                        hit(S, 3 + k * 0.25, 56 + k * 7)
-            elif st == "bridge":
-                hit(K, 0, 52)
-                janggu(0, "덩", 64)
-                janggu(1.5, "덕", 56)
-                janggu(2, "쿵", 60)
-                janggu(3, "덕", 58)
-                janggu(3.5, "기덕", 54)
-            elif st == "outro":
-                if first:
-                    hit(CR, 0, 70, 2)
-                    hit(K, 0, 70)
-            return
-
-        if g == "indie_acoustic":
-            if st in ("intro", "interlude", "outro"):
-                for k in range(8):
-                    hit(SH, k * 0.5, 40 if k % 2 == 0 else 30)
-                if st == "outro" and first:
+            if st == "pre":
+                if occ > 1:
                     hit(K, 0, 60)
+                    hit(RIM, 2, 48)
+                if last:
+                    janggu_fill(64)
+                return
+            if st == "verse":  # 2절: 하프타임
+                hit(K, 0, 66)
+                hit(K, 2.5, 48)
+                hit(RIM, 2, 52)
+                for k in range(8):
+                    hit(HH, k * 0.5, 36 if k % 2 else 44)
+                return
+            if st in ("chorus", "interlude"):
+                if first:
+                    hit(CR, 0, 80, 2)
+                if occ == 1 and not final and st == "chorus":   # 첫 후렴: 하프타임
+                    hit(K, 0, 82)
+                    hit(K, 2.75, 54)
+                    hit(S, 2, 78)
+                else:
+                    hit(K, 0, 86)
+                    hit(K, 1.75, 58)
+                    hit(K, 2.5, 72)
+                    hit(S, 1, 80)
+                    hit(S, 3, 82)
+                    if b % 2 == 1:
+                        hit(OH, 3.5, 48)
+                for k in range(8):
+                    hit(HH, k * 0.5, 44 if k % 2 == 0 else 34)
+                if last and st == "chorus" and not final:
+                    for k in range(4):
+                        hit(S, 3 + k * 0.25, 52 + k * 8)
                 return
             if st == "bridge":
-                for pos, s in ((0, "쿵"), (1, "덕"), (1.5, "덕"), (2.5, "쿵"), (3, "덕")):
-                    janggu(pos, s, 60)
-                for k in range(8):
-                    hit(SH, k * 0.5, 34)
+                if first:
+                    janggu(0, "덩", 78)
+                else:
+                    janggu(0, "쿵", 52)
+                hit(K, 0, 50)
+                if last:
+                    janggu_fill(70)
                 return
-            for k in range(8 if st == "verse" else 16):
-                step = 0.5 if st == "verse" else 0.25
-                hit(SH, k * step, 40 if k % 2 == 0 else 28)
-            if st == "verse":
-                hit(K, 0, 62)
-                hit(K, 2.5, 54)
-                hit(RIM, 1, 46)
-                hit(RIM, 3, 46)
-            else:
-                if first and st == "chorus":
-                    hit(CR, 0, 74, 1.5)
-                hit(K, 0, 78)
-                hit(K, 1.5, 62)
-                hit(K, 2.5, 70)
-                hit(S, 1, 72)
-                hit(S, 3, 74)
+            if st == "outro" and first:
+                hit(CR, 0, 64, 2)
+            return
+
+        if g == "hiphop_lofi":
+            if st == "intro":
                 for k in range(8):
-                    hit(HH, k * 0.5, 42 if k % 2 == 0 else 32)
+                    hit(HH, k * 0.5, 30)
+                if b >= n_bars // 2:
+                    hit(K, 0, 70)
+                return
+            if st == "outro":
+                if first:
+                    hit(K, 0, 70)
+                    hit(S, 1, 52)
+                return
+            if st == "bridge":
+                hit(K, 0, 74)
+                hit(S, 3, 58)
+                if first:
+                    janggu(0, "덩", 66)
+                return
+            hit(K, 0, 86)
+            hit(K, 1.75, 62)
+            hit(K, 2.5, 74)
+            hit(S, 1, 64)
+            hit(S, 3, 66)
+            for k in range(8):
+                hit(HH, k * 0.5, 40 if k % 2 == 0 else 28)
+            if b % 4 == 3:
+                for k in range(3):
+                    hit(HH, 3.5 + k / 6, 34)
+                janggu(2.75, "덕", 58)
+            if st == "chorus" and b % 2 == 1:
+                hit(OH, 3.5, 42)
             return
 
         if g == "kpop_fusion":
             hemiola = [(0, "덩"), (0.75, "덕"), (1.5, "쿵"), (2.25, "덕"), (3, "쿵"), (3.5, "덕")]
             if st == "intro":
-                for pos, s in hemiola:
-                    janggu(pos, s, 72)
-                if b >= n_bars // 2:
+                if b < n_bars // 2:
+                    for k in range(16):
+                        hit(HH, k * 0.25, 30)
+                else:
                     for k in range(4):
-                        hit(K, k, 84)
+                        hit(K, k, 80)
                     hit(CL, 1, 70)
                     hit(CL, 3, 72)
+                if last:
+                    janggu_fill(76)
                 return
             if st == "verse":
-                for pos in ((0, 1.75, 2.5) if pat % 2 == 0 else (0, 0.75, 2.5, 3.25)):
-                    hit(K, pos, 90)
-                hit(CL, 2, 84)
+                for pos in ((0, 1.75, 2.5) if ctx["drum_var"] % 2 == 0 else (0, 0.75, 2.5, 3.25)):
+                    hit(K, pos, 88)
+                hit(CL, 1, 80)
+                hit(CL, 3, 82)
                 for k in range(16):
-                    hit(HH, k * 0.25, 46 if k % 2 == 0 else 32)
+                    hit(HH, k * 0.25, 44 if k % 2 == 0 else 30)
                 if b % 2 == 1:
                     for k in range(3):
-                        hit(HH, 3.5 + k * (0.5 / 3), 40)
+                        hit(HH, 3.5 + k / 6, 38)
                 return
             if st == "pre":
                 for k in range(4):
-                    hit(K, k, 86)
-                janggu(0, "덩", 74)
-                janggu(2, "쿵", 66)
+                    hit(K, k, 84)
+                janggu(0, "덩", 72)
                 step = 0.25 if last else 0.5
                 for k in range(int(4 / step)):
-                    hit(S, k * step, 44 + int(k * step * 8))
+                    hit(S, k * step, 40 + int(k * step * 9))
+                if last:
+                    janggu_fill(80)
                 return
             if st in ("chorus", "interlude"):
                 if first:
-                    hit(CR, 0, 90, 1.5)
+                    hit(CR, 0, 88, 1.5)
                 for k in range(4):
-                    hit(K, k, 96)
-                hit(CL, 1, 88)
-                hit(CL, 3, 90)
+                    hit(K, k, 94)
+                hit(CL, 1, 86)
+                hit(CL, 3, 88)
                 for k in range(4):
-                    hit(OH, k + 0.5, 54)
+                    hit(OH, k + 0.5, 50)
                 for k in range(16):
-                    hit(HH, k * 0.25, 30)
-                for pos, s in hemiola:
-                    janggu(pos, s, 76 if st == "interlude" else 66)
+                    hit(HH, k * 0.25, 28)
+                if st == "interlude":
+                    for pos, s in hemiola:
+                        janggu(pos, s, 74)
                 return
             if st == "bridge":
-                hit(K, 0, 86)
-                hit(CL, 2, 76)
+                hit(K, 0, 82)
+                hit(CL, 2, 74)
                 for k in range(8):
-                    hit(HH, k * 0.5, 36)
-                janggu(0, "덩", 62)
-                janggu(3.5, "덕", 56)
+                    hit(HH, k * 0.5, 34)
+                if last:
+                    janggu_fill(78)
                 return
             if st == "outro":
                 if first:
                     for pos, s in hemiola:
-                        janggu(pos, s, 76)
+                        janggu(pos, s, 74)
                 elif last:
-                    janggu(0, "덩", 84)
-                return
+                    janggu(0, "덩", 82)
+            return
 
-        # hiphop_lofi
-        if st == "intro":
+        # indie_acoustic
+        if st in ("intro", "outro"):
             for k in range(8):
-                hit(HH, k * 0.5, 30)
-            if b >= n_bars // 2:
-                hit(K, 0, 70)
+                hit(SH, k * 0.5, 34 if k % 2 else 40)
             return
         if st == "bridge":
-            hit(K, 0, 72)
-            hit(S, 3, 58)
-            janggu(0, "쿵", 54)
-            janggu(2.5, "덕", 52)
-            return
-        if st == "outro":
             if first:
-                hit(K, 0, 72)
-                hit(S, 1, 56)
+                janggu(0, "덩", 66)
+            for k in range(8):
+                hit(SH, k * 0.5, 32)
+            if last:
+                janggu_fill(60)
             return
-        hit(K, 0, 84)
-        hit(K, 1.75, 62)
-        hit(K, 2.5, 72)
-        hit(S, 1, 60)
-        hit(S, 3, 62)
-        for k in range(8):
-            hit(HH, k * 0.5, 40 if k % 2 == 0 else 28)
-        if b % 2 == 1:
-            janggu(3.75, "덕", 54)
-        if st == "chorus" and b % 4 == 3:
-            hit(OH, 3.5, 42)
+        for k in range(16):
+            hit(SH, k * 0.25, 36 if k % 2 == 0 else 26)
+        if st == "verse":
+            hit(K, 0, 60)
+            hit(K, 2.5, 50)
+            hit(RIM, 2, 46)
+        else:
+            if first and st == "chorus":
+                hit(CR, 0, 70, 1.5)
+            hit(K, 0, 76)
+            hit(K, 1.5, 58)
+            hit(K, 2.5, 68)
+            hit(S, 1, 66)
+            hit(S, 3, 68)
 
-    def _render_gugak_answers(self, gg, g, st_type, lead_lines, tonal, transpose, pattern):
-        ladder, ti = self._ladder(tonal, transpose)
-        octave = 12 if g == "ballad_ost" else 0
-        if g == "kpop_fusion" and st_type == "chorus":
-            # 해금이 훅을 함께 부름 (한 옥타브 위, 범위 안에서)
+    # ============================================================== 국악기
+    def _gugak_answers(self, gg, g, ctx, lead_lines, tonal, transpose):
+        """대금·가야금·해금이 보컬의 줄 끝을 받아 5음 가락으로 응답 (연음)."""
+        st, occ, final = ctx["type"], ctx["occ"], ctx["final"]
+        penta, pti = self._ladder(tonal, transpose, scale=PENTATONIC)
+        if g == "kpop_fusion" and st == "chorus":
+            # 해금이 훅을 한 옥타브 위에서 함께 (작게)
             for (_, _, notes) in lead_lines:
-                up = 12 if max(n["pitch"] for n in notes) + 12 <= 88 else 0
+                up = 12 if max(n["pitch"] for n in notes) + 12 <= 90 else 0
                 for n in notes:
-                    gg.append({"pitch": n["pitch"] + up, "time": n["time"], "duration": n["duration"], "velocity": 50,
+                    gg.append({"pitch": n["pitch"] + up, "time": n["time"], "duration": n["duration"], "velocity": 46,
                                **({"ornament": n["ornament"]} if n.get("ornament") else {})})
             return
-        if g == "hiphop_lofi" and st_type == "verse":
-            # 가야금 루프 (샘플처럼 2마디 반복)
-            first_notes = [n for (_, _, ns) in lead_lines for n in ns][:6]
-            if not first_notes:
+        if g == "hiphop_lofi" and st in ("verse", "chorus", "pre"):
+            # 가야금 루프: 마이너 5음 2마디 리프 (샘플처럼)
+            if not lead_lines:
                 return
-            riff = [ladder[max(0, min(len(ladder) - 1, ladder.index(min(ladder, key=lambda x: abs(x - n["pitch"])))))] for n in first_notes]
-            start = lead_lines[0][0]
-            end = lead_lines[-1][1]
+            base = pti + 2
+            riff = [(0, 0), (0.5, 2), (1.25, 1), (2, 3), (3, 2), (3.5, 1), (4.75, 0), (5.5, -1), (6, 0)]
+            start, end = lead_lines[0][0], lead_lines[-1][1]
             t = start
             while t < end - 0.5:
-                for k, p in enumerate(riff):
-                    pos = t + [0, 0.5, 1.5, 2, 3, 3.5][k % 6] + (4 if k >= 6 else 0)
-                    if pos < end:
-                        gg.append({"pitch": p, "time": pos, "duration": 0.45, "velocity": 42})
+                for pos, step in riff:
+                    if t + pos < end - 0.25:
+                        gg.append({"pitch": penta[max(0, min(len(penta) - 1, base + step))], "time": t + pos,
+                                   "duration": 0.45, "velocity": 40 if st != "chorus" else 44})
                 t += 8
             return
-        every = 1 if g in ("indie_acoustic",) or st_type == "chorus" else 2
+        if g == "ballad_ost" and st == "verse" and occ == 1:
+            return
+        every = 1 if (g == "indie_acoustic" or (st == "chorus" and (occ > 1 or final))) else 2
+        octave = 12 if g == "ballad_ost" else 0
         for idx, (ls, le, notes) in enumerate(lead_lines):
             if idx % every != (every - 1) or not notes:
                 continue
             last = notes[-1]
             win_start = last["time"] + 1.0
-            win_end = le - 0.3
+            win_end = le - 0.25
             if win_end - win_start < 1.2:
                 continue
-            tail = [n["pitch"] for n in notes[-3:]]
-            # 응답 가락: 마지막 소리를 받아 위에서 내려오며 이어 줌
-            top_i = ladder.index(min(ladder, key=lambda x: abs(x - tail[-1]))) + 2
-            seq = [ladder[max(0, min(len(ladder) - 1, top_i - k))] for k in range(4)]
+            anchor = min(penta, key=lambda x: abs(x - last["pitch"]))
+            ai = penta.index(anchor)
+            seq = [penta[max(0, min(len(penta) - 1, ai + 2 - k))] for k in range(4)]
             step = 0.5 if g != "ballad_ost" else max(0.5, min(1.0, (win_end - win_start) / 4))
             for k, p in enumerate(seq):
                 t = win_start + k * step
                 if t >= win_end:
                     break
                 dur = step * 0.95 if k < len(seq) - 1 else max(step, win_end - t)
-                note = {"pitch": p + octave, "time": t, "duration": dur, "velocity": 58}
+                note = {"pitch": p + octave, "time": t, "duration": dur, "velocity": 54}
                 if dur >= 1.2 and g in ("ballad_ost", "kpop_fusion"):
                     note["ornament"] = {"type": "yoseong", "depth": 0.5, "rate": 4.6, "onset": 0.35}
                 gg.append(note)
-        if g == "ballad_ost" and st_type == "bridge":
-            # 대금 대선율: 마디마다 긴 음
+        if g == "ballad_ost" and st == "bridge":
             for (ls, le, notes) in lead_lines:
                 t = ls
                 while t < le - 0.5:
                     near = [n["pitch"] for n in notes if t <= n["time"] < t + 4] or [notes[-1]["pitch"]]
-                    tgt = max(near) + 3
-                    p = min(ladder, key=lambda x: abs(x - tgt)) + 12
-                    gg.append({"pitch": p, "time": t + 0.5, "duration": 3.2, "velocity": 50,
+                    p = min(penta, key=lambda x: abs(x - (max(near) + 4))) + 12
+                    gg.append({"pitch": p, "time": t + 0.5, "duration": 3.2, "velocity": 48,
                                "ornament": {"type": "yoseong", "depth": 0.45, "rate": 4.4, "onset": 0.4}})
                     t += 4
 
     def _render_theme(self, gg, theme_notes, start, n_bars, G, tonal, transpose, st_type):
         if not theme_notes:
             return
-        octave = 12 if G["instruments"]["gugak"] in ("daegeum", "haegeum") and max(n["pitch"] for n in theme_notes) + 12 <= 88 else 0
+        inst = G["instruments"]["gugak"]
+        octave = 12 if inst in ("daegeum", "haegeum") and max(n["pitch"] for n in theme_notes) + 12 <= 90 else 0
         span = n_bars * 4.0
         for n in theme_notes:
             if n["time"] >= span - 0.25:
                 continue
-            note = {k: v for k, v in n.items() if k not in ("slide_from",)}
+            note = {k: v for k, v in n.items() if k not in ("slide_from", "ornament")}
             note["pitch"] = n["pitch"] + octave + transpose
             note["time"] = start + n["time"]
             note["duration"] = min(n["duration"], span - n["time"])
-            note["velocity"] = 66
-            if note["duration"] >= 1.5:
+            note["velocity"] = 64
+            if note["duration"] >= 1.2:
                 note["ornament"] = {"type": "yoseong", "depth": 0.55, "rate": 4.6, "onset": 0.35}
             gg.append(note)
         if st_type == "outro":
             ladder, ti = self._ladder(tonal, transpose)
-            gg.append({"pitch": ladder[ti] + octave, "time": start + span - 8.0, "duration": 7.5, "velocity": 60,
+            gg.append({"pitch": ladder[ti] + octave, "time": start + span - 8.0, "duration": 7.5, "velocity": 58,
                        "ornament": {"type": "yoseong", "depth": 0.5, "rate": 4.2, "onset": 0.3}})
 
     @staticmethod
@@ -1099,13 +1245,27 @@ class FusionComposer:
         if not sw:
             return
         for key in ("lead", "chords", "bass", "drums", "gugak"):
-            for n in tracks[key]["notes"]:
+            notes = tracks[key]["notes"]
+            for i, n in enumerate(notes):
                 frac = n["time"] % 1.0
                 shift = sw if abs(frac - 0.5) < 1e-6 else (sw / 2 if abs(frac - 0.25) < 1e-6 or abs(frac - 0.75) < 1e-6 else 0)
+                if key == "lead" and i + 1 < len(notes) and notes[i + 1]["time"] - (n["time"] + shift) < 0.12:
+                    shift = 0  # a quick neighbour follows: keep the vocal note in place
                 if shift:
                     n["time"] = round(n["time"] + shift, 4)
-                    # the note keeps its end point, so swung notes never overlap the next one
                     n["duration"] = round(max(0.08, n["duration"] - shift), 4)
+
+    @staticmethod
+    def _tidy(tracks, end_beat):
+        """Keep every note inside the song and the vocal strictly monophonic."""
+        for t in tracks.values():
+            for n in t["notes"]:
+                if n["time"] + n["duration"] > end_beat:
+                    n["duration"] = round(max(0.05, end_beat - n["time"]), 4)
+        lead = tracks["lead"]["notes"]
+        for a, b in zip(lead, lead[1:]):
+            if a["time"] + a["duration"] > b["time"] - 0.005:
+                a["duration"] = round(max(0.05, b["time"] - a["time"] - 0.01), 4)
 
     @staticmethod
     def _add_slides(notes):
@@ -1113,7 +1273,7 @@ class FusionComposer:
         for n in notes:
             if prev is not None:
                 gap = n["time"] - (prev["time"] + prev["duration"])
-                if gap < 0.1 and 0 < abs(n["pitch"] - prev["pitch"]) <= 5 and not n.get("rap"):
+                if gap < 0.1 and 0 < abs(n["pitch"] - prev["pitch"]) <= 4 and not n.get("rap"):
                     n["slide_from"] = prev["pitch"]
             prev = n
 
