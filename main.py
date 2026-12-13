@@ -26,6 +26,7 @@ from poetry_form import analyze_poem
 from traditional_composer import traditional_composer, apply_version_layout
 from fusion_composer import fusion_composer, has_tags
 from fusion_lyrics import arrange_song, LYRIC_STYLES
+import singing_voice
 from fusion_genres import GENRES as FUSION_GENRES, VARIATIONS as FUSION_VARIATIONS
 from traditional_theory import options_payload
 from classical_poems import preset_summaries, get_preset
@@ -1196,6 +1197,40 @@ async def api_render_vocal(payload: Dict[str, Any] = Body(...)):
         "clips": clips,
         "errors": errors,
     }
+
+@app.get("/api/sing/status")
+async def api_sing_status():
+    """가사 노래 보컬을 쓸 수 있는지 (필요한 패키지·오프라인 음성 설정)."""
+    ok, msg = singing_voice.available()
+    return {"available": ok, "message": msg,
+            "engine_preference": os.environ.get("LYRICFLOW_SING_TTS", "auto"),
+            "offline_model": bool(os.environ.get("LYRICFLOW_SING_TTS_MODEL"))}
+
+
+@app.post("/api/sing")
+async def api_sing(payload: Dict[str, Any] = Body(...)):
+    """리드 멜로디에 맞춰 가사를 '부르는' 보컬 클립을 만듭니다 (TTS 음절 + WORLD 음높이·박자 맞춤)."""
+    project = payload.get("project")
+    version = payload.get("version") or (project or {}).get("active_version") or "A"
+    if not project or version not in (project.get("versions") or {}):
+        raise HTTPException(status_code=400, detail="Invalid project or version for singing.")
+    ok, msg = singing_voice.available()
+    if not ok:
+        raise HTTPException(status_code=503, detail=msg)
+    preset = vocal_manager.get_preset(payload.get("preset_id") or "") if payload.get("preset_id") else None
+    if preset and preset.get("voice_id"):
+        voice = preset["voice_id"]
+    else:
+        voice = "ko-KR-InJoonNeural" if project.get("vocal_range") == "male" else "ko-KR-SunHiNeural"
+    try:
+        result = await singing_voice.sing(project, version, voice=voice)
+    except singing_voice.SingingUnavailable as e:
+        raise HTTPException(status_code=502, detail=f"가사 보컬을 만들지 못했습니다. {e} (edge-tts는 인터넷이 필요합니다)")
+    except ValueError as e:
+        raise HTTPException(status_code=400, detail=str(e))
+    result["preset_id"] = (preset or {}).get("id")
+    return result
+
 
 if __name__ == "__main__":
     print("Starting LyricFlow AI Server on http://127.0.0.1:8000 ...")
