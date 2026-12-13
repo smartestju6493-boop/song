@@ -6,7 +6,10 @@ Encodes multi-track song events into binary .mid format without external depende
 import struct
 from typing import List, Dict, Any
 
-from traditional_theory import GM_PROGRAMS
+from traditional_theory import GM_PROGRAMS as _GUGAK_PROGRAMS
+from fusion_genres import GM_PROGRAMS_MODERN
+
+GM_PROGRAMS = {**_GUGAK_PROGRAMS, **GM_PROGRAMS_MODERN}
 
 def encode_variable_length(value: int) -> bytes:
     """Encode an integer into MIDI variable-length quantity."""
@@ -58,11 +61,12 @@ class MidiFileBuilder:
             "chords": (1, "Keyboard / Chords"),
             "bass": (2, "Bass"),
             "drums": (9, "Drums (GM Percussion)"),
+            "gugak": (3, "Korean Instrument"),
         }
         
         track_chunks = [tempo_track_chunk]
         
-        for t_key in ["lead", "chords", "bass", "drums"]:
+        for t_key in ["lead", "chords", "bass", "drums", "gugak"]:
             if t_key not in tracks_data:
                 continue
             channel, trk_name = channel_map[t_key]
