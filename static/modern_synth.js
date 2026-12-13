@@ -11,7 +11,7 @@
  */
 
 const MODERN_INSTRUMENTS = new Set([
-    "piano", "epiano", "guitar", "synth_keys", "bass_finger", "bass_synth", "bass_upright",
+    "piano", "epiano", "guitar", "synth_keys", "strings", "pad", "bass_finger", "bass_synth", "bass_upright", "bass_808",
     "kit_ballad", "kit_indie", "kit_kpop", "kit_lofi",
 ]);
 
@@ -31,6 +31,9 @@ class ModernSynth extends window.GugakSynth {
             case "epiano": return this.epiano(ctx, note, t0, dur, gain);
             case "guitar": return this.guitar(ctx, note, t0, dur, gain);
             case "synth_keys": return this.synthKeys(ctx, note, t0, dur, gain);
+            case "strings": return this.strings(ctx, note, t0, dur, gain);
+            case "pad": return this.pad(ctx, note, t0, dur, gain);
+            case "bass_808": return this.bass808(ctx, note, t0, dur, gain);
             case "bass_finger": return this.bassFinger(ctx, note, t0, dur, gain);
             case "bass_synth": return this.bassSynth(ctx, note, t0, dur, gain);
             case "bass_upright": return this.bassUpright(ctx, note, t0, dur, gain);
@@ -199,7 +202,86 @@ class ModernSynth extends window.GugakSynth {
         oscs.forEach(o => { o.start(t0); o.stop(end + 0.6); });
     }
 
+    // ------------------------------------------------------ strings / pad
+    strings(ctx, note, t0, dur, gain) {
+        const f = this.midiToFreq(note.pitch);
+        const hp = ctx.createBiquadFilter();
+        hp.type = "highpass";
+        hp.frequency.value = 160;
+        const lp = ctx.createBiquadFilter();
+        lp.type = "lowpass";
+        lp.frequency.value = 2400;
+        lp.Q.value = 0.5;
+        const end = t0 + dur;
+        const amp = this.env(ctx, t0, gain * 0.075, Math.min(0.45, dur * 0.3), 0.92, 1.5, end, 0.7);
+        const vib = ctx.createOscillator();
+        vib.frequency.value = 5.0;
+        const vibG = ctx.createGain();
+        vibG.gain.value = 6;
+        vib.connect(vibG);
+        const oscs = [-11, 0, 11].map(dt => {
+            const o = ctx.createOscillator();
+            o.type = "sawtooth";
+            o.frequency.value = f;
+            o.detune.value = dt;
+            vibG.connect(o.detune);
+            o.connect(hp);
+            return o;
+        });
+        hp.connect(lp);
+        lp.connect(amp);
+        this.output(ctx, amp, 0.55);
+        [...oscs, vib].forEach(o => { o.start(t0); o.stop(end + 0.9); });
+    }
+
+    pad(ctx, note, t0, dur, gain) {
+        const f = this.midiToFreq(note.pitch);
+        const lp = ctx.createBiquadFilter();
+        lp.type = "lowpass";
+        lp.frequency.setValueAtTime(700, t0);
+        lp.frequency.linearRampToValueAtTime(1600, t0 + Math.min(dur, 2));
+        const end = t0 + dur;
+        const amp = this.env(ctx, t0, gain * 0.085, Math.min(0.3, dur * 0.2), 0.9, 1.2, end, 0.5);
+        const oscs = [-12, 12].map(dt => {
+            const o = ctx.createOscillator();
+            o.type = "sawtooth";
+            o.frequency.value = f;
+            o.detune.value = dt;
+            o.connect(lp);
+            return o;
+        });
+        lp.connect(amp);
+        this.output(ctx, amp, 0.5);
+        oscs.forEach(o => { o.start(t0); o.stop(end + 0.7); });
+    }
+
     // --------------------------------------------------------------- bass
+    bass808(ctx, note, t0, dur, gain) {
+        const f = this.midiToFreq(note.pitch);
+        const o = ctx.createOscillator();
+        o.type = "sine";
+        o.frequency.setValueAtTime(f * 1.6, t0);
+        o.frequency.exponentialRampToValueAtTime(f, t0 + 0.05);
+        const shaper = ctx.createWaveShaper();
+        const curve = new Float32Array(256);
+        for (let i = 0; i < 256; i++) {
+            const x = (i / 255) * 2 - 1;
+            curve[i] = Math.tanh(2.2 * x);
+        }
+        shaper.curve = curve;
+        const lp = ctx.createBiquadFilter();
+        lp.type = "lowpass";
+        lp.frequency.value = 900;
+        const end = t0 + dur;
+        const amp = this.env(ctx, t0, gain * 0.3, 0.004, 0.7, Math.max(0.4, dur), end, 0.06);
+        o.connect(shaper);
+        shaper.connect(lp);
+        lp.connect(amp);
+        this.output(ctx, amp, 0.02);
+        o.start(t0);
+        o.stop(end + 0.2);
+    }
+
     bassFinger(ctx, note, t0, dur, gain) {
         const f = this.midiToFreq(note.pitch);
         const o = ctx.createOscillator();

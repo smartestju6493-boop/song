@@ -83,7 +83,8 @@ class AudioEngine {
 
     /** Plays one note with the track's instrument (국악 synth) or the default synth. */
     playNote(ctx, trackId, trackObj, note, startTime, duration, gainLevel) {
-        const inst = trackObj && trackObj.instrument;
+        // a note may carry its own instrument (e.g. strings layered in the piano track)
+        const inst = note.inst || (trackObj && trackObj.instrument);
         if (this.gugak && inst && this.gugak.canPlay(inst)) {
             let meta = this.voiceMeta.get(note);
             if (!meta) meta = { syllable: note.lyric || "", continuation: !note.lyric, lastOfSyllable: true };
