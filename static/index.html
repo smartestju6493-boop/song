@@ -3,7 +3,7 @@
 <head>
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
-    <title>LyricFlow AI - 고전시가·전통 시 노래 스튜디오</title>
+    <title>LyricFlow AI - 고전시가를 요즘 음악으로</title>
     <!-- Prebuilt Tailwind CSS (offline). Rebuild: see tailwind.config.js -->
     <link rel="stylesheet" href="/static/tailwind.css">
     <style>
@@ -40,7 +40,7 @@
                     <h1 class="font-bold text-base tracking-tight text-white flex items-center">
                         LyricFlow <span class="text-indigo-400 ml-1">AI</span>
                     </h1>
-                    <span class="text-[10px] font-bold tracking-wider px-1.5 py-0.5 rounded bg-amber-900/50 text-amber-300 border border-amber-700/70">고전시가·국악</span>
+                    <span class="text-[10px] font-bold tracking-wider px-1.5 py-0.5 rounded bg-amber-900/50 text-amber-300 border border-amber-700/70">고전시가 → 요즘 음악</span>
                 </div>
                 <div id="project-title" class="text-xs text-gray-400 font-medium truncate max-w-xs">새벽 세 시의 기억</div>
             </div>
@@ -78,23 +78,13 @@
 
         <!-- Versions & Export Actions -->
         <div class="flex items-center space-x-3">
-            <!-- A/B/C Version Switcher (시 특화 3색 편곡 방향) -->
-            <div class="flex bg-gray-900 p-1 rounded-lg border border-gray-800 text-xs">
-                <button data-version="A" class="version-tab px-2.5 py-0.5 rounded-md bg-indigo-600 text-white font-semibold transition flex flex-col items-center" title="적은 편곡, 담백한 멜로디, 시구 전달 우선 (문학성·낭독성 강조)">
+            <!-- Version Switcher (rendered from the project's versions) -->
+            <div id="version-tabs" class="flex bg-gray-900 p-1 rounded-lg border border-gray-800 text-xs">
+                <button data-version="A" class="version-tab px-2.5 py-0.5 rounded-md bg-indigo-600 text-white font-semibold transition flex flex-col items-center">
                     <span class="font-bold">Ver A</span>
-                    <span id="version-sub-A" class="text-[9px] opacity-80">원문 중심</span>
-                </button>
-                <button data-version="B" class="version-tab px-2.5 py-0.5 rounded-md text-gray-400 hover:text-white transition flex flex-col items-center" title="강한 훅, 반복 후렴, 리듬감 강화 (유튜브 대중성·짧은 클립)">
-                    <span class="font-bold">Ver B</span>
-                    <span id="version-sub-B" class="text-[9px] opacity-80">현대 팝 해석</span>
-                </button>
-                <button data-version="C" class="version-tab px-2.5 py-0.5 rounded-md text-gray-400 hover:text-white transition flex flex-col items-center" title="피아노·패드·리버브 중심, 느린 전개 (감상 영상·시각화 콘텐츠)">
-                    <span class="font-bold">Ver C</span>
-                    <span id="version-sub-C" class="text-[9px] opacity-80">공간적 서정</span>
+                    <span id="version-sub-A" class="text-[9px] opacity-80">-</span>
                 </button>
             </div>
-
-            <div class="h-4 w-px bg-gray-800"></div>
 
             <!-- Poetry Metadata & YouTube Credits -->
             <button id="btn-open-poetry-meta" title="시 원작 해설 및 저작권 체크리스트·유튜브 설명란 생성" class="flex items-center px-2.5 py-1.5 rounded-lg bg-indigo-950/80 hover:bg-indigo-900 text-xs font-semibold text-indigo-300 border border-indigo-700/60 transition">
@@ -202,6 +192,22 @@
                         </button>
                     </div>
                     <textarea id="input-lyrics" rows="6" placeholder="노래할 시를 입력하세요. (연은 빈 줄로 구분)&#10;예: 청산리 벽계수야 수이 감을 자랑 마라&#10;일도창해하면 다시 오기 어려우니&#10;명월이 만공산하니 쉬어 간들 어떠리" class="w-full bg-studio-950 border border-gray-700 rounded-lg p-2 text-xs text-gray-100 placeholder-gray-500 focus:outline-none focus:border-indigo-500 font-sans leading-relaxed resize-none"></textarea>
+                </div>
+
+                <!-- 현대 재탄생: 노래 가사 구성 -->
+                <div id="fusion-panel" class="p-2.5 rounded-xl bg-gradient-to-br from-emerald-950/40 via-studio-950 to-studio-950 border border-emerald-800/50 space-y-2 text-xs">
+                    <div class="flex items-center justify-between">
+                        <label class="font-bold text-emerald-300">2. 🎵 노래 가사 구성</label>
+                        <button id="btn-arrange-song" class="px-2 py-0.5 rounded bg-emerald-700 hover:bg-emerald-600 text-white text-[10px] font-bold transition">원문 → 가사 구성 만들기</button>
+                    </div>
+                    <p class="text-[10px] text-gray-400 leading-snug">원문은 벌스에서 그대로 부르고, 핵심 구절과 현대어 풀이로 반복되는 <span class="text-emerald-300 font-bold">훅(후렴)</span>을 만듭니다. <span class="text-gray-300">[Verse 1 · 원문]</span> 같은 머리표는 두고 가사를 자유롭게 고치세요.</p>
+                    <textarea id="input-song-lyrics" rows="9" class="w-full bg-studio-950 border border-gray-700 rounded-lg p-2 text-[11px] leading-relaxed text-gray-100 font-mono focus:outline-none focus:border-emerald-500 resize-y" placeholder="'원문 → 가사 구성 만들기'를 누르거나, 비워 두면 작곡할 때 자동으로 구성합니다."></textarea>
+                    <div id="fusion-stale-note" class="hidden text-[10px] text-amber-300">원문이 바뀌었어요. 가사 구성을 다시 만들거나, 그대로 작곡하면 자동으로 다시 구성합니다.</div>
+                    <div id="fusion-mood" class="hidden p-2 rounded-lg bg-gray-950/80 border border-emerald-900/40 space-y-1"></div>
+                    <div>
+                        <label class="block text-gray-400 mb-1">만들 장르 (시의 분위기에 맞는 순서로 버전 A부터)</label>
+                        <div id="fusion-genre-checks" class="grid grid-cols-2 gap-1 text-[11px] text-gray-200"></div>
+                    </div>
                 </div>
 
                 <!-- 국악 설정 (Traditional mode) -->
@@ -318,8 +324,8 @@
                         </button>
                     </div>
                     <select id="select-vocal-mode" class="w-full bg-studio-900 border border-purple-700/60 rounded-lg px-2.5 py-1.5 text-xs text-purple-200 focus:outline-none focus:border-purple-400">
-                        <option value="chang">창 가이드 — 가락을 따라 부르기 (오프라인)</option>
-                        <option value="both">창 가이드 + 시 낭독 (낭독은 인터넷 필요)</option>
+                        <option value="chang">가이드 보컬 — 가락을 따라 부르기 (오프라인)</option>
+                        <option value="both">가이드 보컬 + 시 낭독 (낭독은 인터넷 필요)</option>
                         <option value="recite">시 낭독만 (edge-tts, 인터넷 필요)</option>
                     </select>
                     <select id="select-vocal-preset" class="w-full bg-studio-900 border border-purple-700/60 rounded-lg px-2.5 py-1.5 text-xs text-purple-200 focus:outline-none focus:border-purple-400">
@@ -333,7 +339,8 @@
                         <div>
                             <label class="block text-gray-400 mb-0.5">장르</label>
                             <select id="select-genre" class="w-full bg-studio-900 border border-gray-700 rounded px-1.5 py-1 text-white focus:outline-none focus:border-indigo-500">
-                                <option value="gugak" selected>국악 (전통 시가)</option>
+                                <option value="fusion" selected>요즘 음악 재탄생 (장르별 버전)</option>
+                                <option value="gugak">전통 국악 (정가·민요)</option>
                                 <option value="acoustic_pop">어쿠스틱 팝</option>
                                 <option value="city_pop">시티팝 (City Pop)</option>
                                 <option value="ballad">감성 발라드</option>
@@ -424,21 +431,25 @@
             <div class="bg-studio-900/60 border-b border-gray-800 px-4 py-2 flex items-center justify-between flex-shrink-0">
                 <!-- Track Selectors -->
                 <div class="flex items-center space-x-2">
-                    <button data-track="lead" class="track-tab flex items-center space-x-1.5 px-3 py-1.5 rounded-lg bg-gray-800 text-xs text-white border border-gray-700 ring-2 ring-indigo-400 font-bold transition">
+                    <button data-track="lead" class="track-tab whitespace-nowrap flex items-center space-x-1.5 px-2.5 py-1.5 rounded-lg bg-gray-800 text-xs text-white border border-gray-700 ring-2 ring-indigo-400 font-bold transition">
                         <span class="w-2.5 h-2.5 rounded-full bg-emerald-500"></span>
                         <span id="track-label-lead">가이드 멜로디</span>
                     </button>
-                    <button data-track="chords" class="track-tab flex items-center space-x-1.5 px-3 py-1.5 rounded-lg bg-gray-800 text-xs text-gray-300 border border-gray-700 hover:text-white transition">
+                    <button data-track="chords" class="track-tab whitespace-nowrap flex items-center space-x-1.5 px-2.5 py-1.5 rounded-lg bg-gray-800 text-xs text-gray-300 border border-gray-700 hover:text-white transition">
                         <span class="w-2.5 h-2.5 rounded-full bg-purple-500"></span>
                         <span id="track-label-chords">코드 피아노</span>
                     </button>
-                    <button data-track="bass" class="track-tab flex items-center space-x-1.5 px-3 py-1.5 rounded-lg bg-gray-800 text-xs text-gray-300 border border-gray-700 hover:text-white transition">
+                    <button data-track="bass" class="track-tab whitespace-nowrap flex items-center space-x-1.5 px-2.5 py-1.5 rounded-lg bg-gray-800 text-xs text-gray-300 border border-gray-700 hover:text-white transition">
                         <span class="w-2.5 h-2.5 rounded-full bg-blue-500"></span>
                         <span id="track-label-bass">베이스</span>
                     </button>
-                    <button data-track="drums" class="track-tab flex items-center space-x-1.5 px-3 py-1.5 rounded-lg bg-gray-800 text-xs text-gray-300 border border-gray-700 hover:text-white transition">
+                    <button data-track="drums" class="track-tab whitespace-nowrap flex items-center space-x-1.5 px-2.5 py-1.5 rounded-lg bg-gray-800 text-xs text-gray-300 border border-gray-700 hover:text-white transition">
                         <span class="w-2.5 h-2.5 rounded-full bg-amber-500"></span>
                         <span id="track-label-drums">드럼</span>
+                    </button>
+                    <button data-track="gugak" class="track-tab hidden whitespace-nowrap flex items-center space-x-1.5 px-2.5 py-1.5 rounded-lg bg-gray-800 text-xs text-gray-300 border border-gray-700 hover:text-white transition">
+                        <span class="w-2.5 h-2.5 rounded-full bg-orange-500"></span>
+                        <span id="track-label-gugak">국악기</span>
                     </button>
                 </div>
 
@@ -446,10 +457,10 @@
                 <div class="flex items-center space-x-4 text-xs text-gray-400">
                     <label class="flex items-center space-x-1.5 cursor-pointer hover:text-gray-200">
                         <input id="toggle-ghost-notes" type="checkbox" checked class="rounded bg-gray-800 border-gray-700 text-indigo-600 focus:ring-0">
-                        <span>다른 트랙 고스트 노트 표시</span>
+                        <span class="whitespace-nowrap">고스트 노트</span>
                     </label>
                     <span class="text-gray-600">|</span>
-                    <span class="text-[11px] text-gray-500">노트 클릭: 생성/선택 | 더블클릭: 삭제 | 우측 드래그: 길이 조절</span>
+                    <span class="hidden 2xl:inline text-[11px] text-gray-500">노트 클릭: 생성/선택 | 더블클릭: 삭제 | 우측 드래그: 길이 조절</span>
                 </div>
             </div>
 
@@ -531,6 +542,15 @@
                 </h3>
             </div>
 
+            <!-- Version picker (fusion): listen, choose, make variations -->
+            <div id="version-picker" class="hidden p-3 border-b border-gray-800 space-y-2 max-h-[46%] overflow-y-auto flex-shrink-0">
+                <div class="flex items-center justify-between">
+                    <span class="text-xs font-bold text-emerald-300">🎧 버전 고르기</span>
+                    <span id="version-picker-round" class="text-[10px] text-gray-500"></span>
+                </div>
+                <div id="version-cards" class="space-y-2"></div>
+            </div>
+
             <!-- Lead Sheet Content -->
             <div id="leadsheet-content" class="p-4 flex-1 min-h-0 overflow-y-auto">
                 <div class="text-xs text-gray-500 italic text-center mt-8">곡을 생성하면 화음과 가사가 여기에 표시됩니다.</div>
@@ -595,6 +615,17 @@
                         <div class="flex space-x-1">
                             <button id="mute-drums" class="px-1.5 py-0.5 rounded bg-gray-800 hover:bg-gray-700 text-[10px] text-gray-400 font-bold">M</button>
                             <button id="solo-drums" class="px-1.5 py-0.5 rounded bg-gray-800 hover:bg-gray-700 text-[10px] text-gray-400 font-bold">S</button>
+                        </div>
+                    </div>
+                    <!-- 국악기 -->
+                    <div id="mixer-row-gugak" class="hidden flex items-center justify-between">
+                        <span id="mixer-label-gugak" class="text-orange-400 font-medium text-[11px] w-14 truncate">국악기</span>
+                        <div class="flex items-center space-x-1.5 flex-1 mx-2">
+                            <input id="vol-gugak" type="range" min="0" max="1" step="0.05" value="0.65" class="w-full h-1 bg-gray-700 rounded-lg appearance-none cursor-pointer accent-orange-500">
+                        </div>
+                        <div class="flex space-x-1">
+                            <button id="mute-gugak" class="px-1.5 py-0.5 rounded bg-gray-800 hover:bg-gray-700 text-[10px] text-gray-400 font-bold">M</button>
+                            <button id="solo-gugak" class="px-1.5 py-0.5 rounded bg-gray-800 hover:bg-gray-700 text-[10px] text-gray-400 font-bold">S</button>
                         </div>
                     </div>
                 </div>
@@ -1207,6 +1238,7 @@
 
     <!-- Scripts -->
     <script src="/static/gugak_synth.js"></script>
+    <script src="/static/modern_synth.js"></script>
     <script src="/static/audio_engine.js"></script>
     <script src="/static/piano_roll.js"></script>
     <script src="/static/app.js"></script>
