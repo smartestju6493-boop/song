@@ -25,7 +25,7 @@ from vocal_manager import vocal_manager
 from poetry_form import analyze_poem
 from traditional_composer import traditional_composer, apply_version_layout
 from fusion_composer import fusion_composer, has_tags
-from fusion_lyrics import arrange_song
+from fusion_lyrics import arrange_song, LYRIC_STYLES
 from fusion_genres import GENRES as FUSION_GENRES, VARIATIONS as FUSION_VARIATIONS
 from traditional_theory import options_payload
 from classical_poems import preset_summaries, get_preset
@@ -166,13 +166,14 @@ async def api_fusion_genres():
 
 @app.post("/api/fusion/arrange")
 async def api_fusion_arrange(payload: Dict[str, Any] = Body(...)):
-    """시 → 현대 노래 가사 구성 (원문 벌스 + 현대어 훅) 과 정서 분석."""
+    """시 → 현대 노래 가사 구성 (현대어 개사 또는 원문 살리기) 과 정서 분석."""
     poem = payload.get("poem", "")
     if not poem.strip():
         raise HTTPException(status_code=400, detail="Poem text cannot be empty.")
     form = payload.get("form")
     rebirth = _rebirth_for(payload.get("preset_id"), poem)
-    return arrange_song(poem, rebirth, None if form in (None, "", "auto") else form)
+    return arrange_song(poem, rebirth, None if form in (None, "", "auto") else form,
+                        lyric_style=_lyric_style(payload))
 
 
 @app.post("/api/fusion/variations")
@@ -186,6 +187,11 @@ async def api_fusion_variations(payload: Dict[str, Any] = Body(...)):
         return fusion_composer.make_variations(project, version)
     except Exception as e:
         raise HTTPException(status_code=500, detail=f"Variation failed: {str(e)}")
+
+
+def _lyric_style(payload: Dict[str, Any]) -> str:
+    style = payload.get("lyric_style") or "modern"
+    return style if style in LYRIC_STYLES else "modern"
 
 
 def _compose_fusion(payload: Dict[str, Any]) -> Dict[str, Any]:
@@ -215,6 +221,7 @@ def _compose_fusion(payload: Dict[str, Any]) -> Dict[str, Any]:
         title=payload.get("title"),
         genres=genres if isinstance(genres, list) and genres else None,
         preset_id=payload.get("preset_id"),
+        lyric_style=_lyric_style(payload),
     )
 
 

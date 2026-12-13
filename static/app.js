@@ -343,6 +343,16 @@ class LyricFlowApp {
 
     bindFusionEvents() {
         document.getElementById("btn-arrange-song")?.addEventListener("click", () => this.arrangeSong());
+        document.getElementById("select-lyric-style")?.addEventListener("change", () => {
+            // 스타일을 바꾸면 손대지 않은 가사 구성은 새 스타일로 다시 만든다
+            const song = document.getElementById("input-song-lyrics");
+            if (!song || !song.value.trim() || !this.songLyricsEdited) {
+                this.arrangeSong({ quiet: !(song && song.value.trim()) });
+            } else {
+                this.songLyricsStale = true;
+                document.getElementById("fusion-stale-note")?.classList.remove("hidden");
+            }
+        });
         document.getElementById("input-song-lyrics")?.addEventListener("input", (e) => {
             if (e.isTrusted) this.songLyricsEdited = true;
         });
@@ -3008,7 +3018,12 @@ class LyricFlowApp {
             vocal_range: vocalRange,
             title: this.pendingTitle || null,
             genres: genres.length ? genres : null,
+            lyric_style: this.currentLyricStyle(),
         };
+    }
+
+    currentLyricStyle() {
+        return document.getElementById("select-lyric-style")?.value || "modern";
     }
 
     renderFusionGenreChecks(order) {
@@ -3046,7 +3061,7 @@ class LyricFlowApp {
             const res = await fetch("/api/fusion/arrange", {
                 method: "POST",
                 headers: { "Content-Type": "application/json" },
-                body: JSON.stringify({ poem, preset_id: this.currentPresetId || null }),
+                body: JSON.stringify({ poem, preset_id: this.currentPresetId || null, lyric_style: this.currentLyricStyle() }),
             });
             if (!res.ok) throw new Error((await res.json()).detail || `HTTP ${res.status}`);
             const data = await res.json();
@@ -3057,10 +3072,14 @@ class LyricFlowApp {
             document.getElementById("fusion-stale-note")?.classList.add("hidden");
             this.renderFusionMood(data);
             this.renderFusionGenreChecks(data.mood.genres.map(g => g.genre));
+            const wantModern = this.currentLyricStyle() === "modern";
+            document.getElementById("fusion-style-note")?.classList.toggle("hidden", !(wantModern && !data.modern_available));
             if (!opts.quiet) {
-                this.showToast(data.has_preset_rewrite
-                    ? "원문 + 현대어 훅으로 가사를 구성했어요. 자유롭게 고친 뒤 '장르별 버전 만들기'를 누르세요."
-                    : "원문의 핵심 구절로 훅을 만들었어요. 현대어 가사를 직접 써 넣으면 더 좋아요.", "success");
+                this.showToast(data.lyric_style === "modern"
+                    ? "요즘 노랫말로 개사한 가사를 구성했어요. 원문은 브리지에서 인용돼요. 자유롭게 고친 뒤 '장르별 버전 만들기'를 누르세요."
+                    : data.has_preset_rewrite
+                        ? "원문 + 현대어 훅으로 가사를 구성했어요. 자유롭게 고친 뒤 '장르별 버전 만들기'를 누르세요."
+                        : "원문의 핵심 구절로 훅을 만들었어요. 현대어 가사를 직접 써 넣으면 더 좋아요.", "success");
             }
         } catch (err) {
             if (!opts.quiet) this.showToast("가사 구성 중 오류: " + err.message, "error");

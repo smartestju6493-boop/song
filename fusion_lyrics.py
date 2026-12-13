@@ -65,7 +65,14 @@ def _auto_hook(key_line: str, refrains: List[str]) -> List[str]:
     return [key_line, key_line]
 
 
-def arrange_song(poem: str, rebirth: Optional[Dict[str, Any]] = None, form: Optional[str] = None) -> Dict[str, Any]:
+LYRIC_STYLES = {
+    "modern": "현대어 개사 — 요즘 노랫말로 다시 쓰고, 원문은 브리지에서 인용",
+    "original": "원문 살리기 — 벌스는 원문 그대로, 후렴은 원문 구절 + 현대어",
+}
+
+
+def arrange_song(poem: str, rebirth: Optional[Dict[str, Any]] = None, form: Optional[str] = None,
+                 lyric_style: str = "modern") -> Dict[str, Any]:
     analysis = analyze_poem(poem, form_override=form)
     sections = [s for s in analysis["sections"] if s["lines"] and s.get("mode") != "spoken"]
     form_id = analysis["form"]
@@ -102,7 +109,26 @@ def arrange_song(poem: str, rebirth: Optional[Dict[str, Any]] = None, form: Opti
     else:
         bridge = [key_line]
 
-    plan = [
+    modern = (rebirth or {}).get("modern")
+    use_modern = lyric_style == "modern" and bool(modern)
+    if use_modern:
+        hook = list(modern["hook"])
+        plan = [
+            ("Intro", "instrumental", []),
+            ("Verse 1 · 현대어", "modern", list(modern["verse1"])),
+            ("Pre-Chorus · 현대어", "modern", list(modern["pre"])),
+            ("Chorus · 훅", "hook", hook),
+            ("Interlude", "instrumental", []),
+            ("Verse 2 · 현대어", "modern", list(modern["verse2"])),
+            ("Pre-Chorus 2 · 현대어", "modern", list(modern["pre"])),
+            ("Chorus 2 · 훅", "hook", hook),
+            ("Bridge · 원문", "original", list(modern["bridge"])),
+            ("Final Chorus · 훅", "hook", hook),
+            ("Outro", "instrumental", []),
+        ]
+    else:
+        plan = None
+    plan = plan or [
         ("Intro", "instrumental", []),
         ("Verse 1 · 원문", "original", verse1),
         ("Pre-Chorus · 원문", "original", pre),
@@ -133,4 +159,6 @@ def arrange_song(poem: str, rebirth: Optional[Dict[str, Any]] = None, form: Opti
         "key_line": key_line,
         "mood": mood,
         "has_preset_rewrite": bool(rebirth),
+        "lyric_style": "modern" if use_modern else "original",
+        "modern_available": bool(modern),
     }

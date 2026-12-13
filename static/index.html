@@ -200,7 +200,15 @@
                         <label class="font-bold text-emerald-300">2. 🎵 노래 가사 구성</label>
                         <button id="btn-arrange-song" class="px-2 py-0.5 rounded bg-emerald-700 hover:bg-emerald-600 text-white text-[10px] font-bold transition">원문 → 가사 구성 만들기</button>
                     </div>
-                    <p class="text-[10px] text-gray-400 leading-snug">원문은 벌스에서 그대로 부르고, 핵심 구절과 현대어 풀이로 반복되는 <span class="text-emerald-300 font-bold">훅(후렴)</span>을 만듭니다. <span class="text-gray-300">[Verse 1 · 원문]</span> 같은 머리표는 두고 가사를 자유롭게 고치세요.</p>
+                    <div class="flex items-center gap-2">
+                        <label for="select-lyric-style" class="text-gray-400 shrink-0">가사 스타일</label>
+                        <select id="select-lyric-style" class="flex-1 bg-studio-950 border border-gray-700 rounded px-1.5 py-1 text-[11px] text-gray-100 focus:outline-none focus:border-emerald-500">
+                            <option value="modern" selected>현대어 개사 (요즘 노랫말, 원문은 브리지에서 인용)</option>
+                            <option value="original">원문 살리기 (벌스는 원문, 후렴은 원문+현대어)</option>
+                        </select>
+                    </div>
+                    <p class="text-[10px] text-gray-400 leading-snug">시의 정서를 살려 요즘 노랫말로 다시 쓰고, 반복되는 <span class="text-emerald-300 font-bold">훅(후렴)</span>을 만듭니다. <span class="text-gray-300">[Verse 1 · 현대어]</span> 같은 머리표는 두고 가사를 자유롭게 고치세요.</p>
+                    <div id="fusion-style-note" class="hidden text-[10px] text-sky-300 leading-snug">이 시에는 준비된 현대어 개사가 없어 원문 중심으로 구성했어요. 벌스 가사를 요즘 말로 직접 고쳐 쓰면 훨씬 현대적으로 들립니다.</div>
                     <textarea id="input-song-lyrics" rows="9" class="w-full bg-studio-950 border border-gray-700 rounded-lg p-2 text-[11px] leading-relaxed text-gray-100 font-mono focus:outline-none focus:border-emerald-500 resize-y" placeholder="'원문 → 가사 구성 만들기'를 누르거나, 비워 두면 작곡할 때 자동으로 구성합니다."></textarea>
                     <div id="fusion-stale-note" class="hidden text-[10px] text-amber-300">원문이 바뀌었어요. 가사 구성을 다시 만들거나, 그대로 작곡하면 자동으로 다시 구성합니다.</div>
                     <div id="fusion-mood" class="hidden p-2 rounded-lg bg-gray-950/80 border border-emerald-900/40 space-y-1"></div>
