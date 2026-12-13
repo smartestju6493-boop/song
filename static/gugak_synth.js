@@ -51,6 +51,10 @@ class GugakSynth {
         return GUGAK_INSTRUMENTS.has(name);
     }
 
+    canPlay(name) {
+        return GUGAK_INSTRUMENTS.has(name);
+    }
+
     midiToFreq(m) {
         return 440 * Math.pow(2, (m - 69) / 12);
     }
@@ -133,6 +137,10 @@ class GugakSynth {
             const glide = Math.min(0.09, dur * 0.25);
             set((note.slide_from - note.pitch) * 100, t0);
             ramp(0, t0 + glide);
+        } else if (orn && orn.type === "scoop") {
+            // 살짝 아래에서 밀어 올려 들어가는 소리 (팝 보컬의 스쿱)
+            set(-(orn.depth || 1) * 100, t0);
+            ramp(0, t0 + Math.min(0.12, dur * 0.3));
         } else if (orn && orn.type === "grace_above") {
             const hold = Math.min(0.07, dur * 0.2);
             set((orn.depth || 2) * 100, t0);
@@ -222,6 +230,24 @@ class GugakSynth {
         saw.connect(src);
         tri.connect(triG);
         triG.connect(src);
+        // second, slightly detuned saw: a softer double-tracked tone
+        const saw2 = ctx.createOscillator();
+        saw2.type = "sawtooth";
+        saw2.frequency.value = f0;
+        saw2.detune.value = -7;
+        const saw2G = ctx.createGain();
+        saw2G.gain.value = 0.45;
+        saw2.connect(saw2G);
+        saw2G.connect(src);
+        // slow natural pitch drift
+        const drift = ctx.createOscillator();
+        drift.frequency.value = 0.7 + Math.random() * 0.4;
+        const driftG = ctx.createGain();
+        driftG.gain.value = 5;
+        drift.connect(driftG);
+        driftG.connect(saw.detune);
+        driftG.connect(tri.detune);
+        driftG.connect(saw2.detune);
 
         // Breathiness
         const br = ctx.createBufferSource();
@@ -231,14 +257,14 @@ class GugakSynth {
         brF.frequency.value = 2500;
         brF.Q.value = 0.8;
         const brG = ctx.createGain();
-        brG.gain.value = 0.05;
+        brG.gain.value = 0.07;
         br.connect(brF);
         brF.connect(brG);
         brG.connect(src);
 
         const mix = ctx.createGain();
         const amps = [1.0, 0.55, 0.22];
-        const bws = [90, 120, 180];
+        const bws = [100, 140, 210];
         const formantGains = [];
         for (let i = 0; i < 3; i++) {
             const bp = ctx.createBiquadFilter();
@@ -264,10 +290,10 @@ class GugakSynth {
 
         const lp = ctx.createBiquadFilter();
         lp.type = "lowpass";
-        lp.frequency.value = 5200;
+        lp.frequency.value = 4600;
         const amp = ctx.createGain();
         const attack = meta.continuation ? 0.02 : 0.05;
-        const level = gain * 0.19;
+        const level = gain * 0.16;
         amp.gain.setValueAtTime(0.0001, t0);
         amp.gain.linearRampToValueAtTime(level, t0 + attack);
         amp.gain.setValueAtTime(level, Math.max(t0 + attack, t0 + dur - 0.06));
@@ -276,13 +302,13 @@ class GugakSynth {
         lp.connect(amp);
         this.output(ctx, amp, 0.35);
 
-        this.applyPitchGestures(ctx, [saw.detune, tri.detune], note, t0, dur,
-            { vibratoCents: dur > 0.6 ? 16 : 0, vibratoRate: 5.2, vibratoOnset: 0.45 });
+        this.applyPitchGestures(ctx, [saw.detune, tri.detune, saw2.detune], note, t0, dur,
+            { vibratoCents: dur > 0.8 ? 13 : 0, vibratoRate: 5.4, vibratoOnset: 0.55 });
 
         // Consonant onset
         if (parts && !meta.continuation) this.consonant(ctx, parts.cho, t0, gain);
 
-        [saw, tri, br].forEach(o => { o.start(t0); o.stop(t0 + dur + 0.05); });
+        [saw, tri, saw2, drift, br].forEach(o => { o.start(t0); o.stop(t0 + dur + 0.05); });
     }
 
     consonant(ctx, cho, t0, gain) {

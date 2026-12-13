@@ -6,7 +6,10 @@ Encodes multi-track song events into binary .mid format without external depende
 import struct
 from typing import List, Dict, Any
 
-from traditional_theory import GM_PROGRAMS
+from traditional_theory import GM_PROGRAMS as _GUGAK_PROGRAMS
+from fusion_genres import GM_PROGRAMS_MODERN
+
+GM_PROGRAMS = {**_GUGAK_PROGRAMS, **GM_PROGRAMS_MODERN}
 
 def encode_variable_length(value: int) -> bytes:
     """Encode an integer into MIDI variable-length quantity."""
@@ -58,15 +61,33 @@ class MidiFileBuilder:
             "chords": (1, "Keyboard / Chords"),
             "bass": (2, "Bass"),
             "drums": (9, "Drums (GM Percussion)"),
+            "gugak": (3, "Korean Instrument"),
         }
         
         track_chunks = [tempo_track_chunk]
-        
-        for t_key in ["lead", "chords", "bass", "drums"]:
+
+        # Notes that carry their own instrument (e.g. strings layered inside the
+        # piano track) are written to extra tracks on free channels.
+        layers: Dict[str, list] = {}
+        main_notes: Dict[str, list] = {}
+        for t_key in ["lead", "chords", "bass", "drums", "gugak"]:
+            if t_key not in tracks_data:
+                continue
+            own = tracks_data[t_key].get("instrument")
+            keep = []
+            for n in tracks_data[t_key].get("notes", []):
+                inst = n.get("inst")
+                if inst and inst != own and t_key != "drums":
+                    layers.setdefault(inst, []).append(n)
+                else:
+                    keep.append(n)
+            main_notes[t_key] = keep
+
+        for t_key in ["lead", "chords", "bass", "drums", "gugak"]:
             if t_key not in tracks_data:
                 continue
             channel, trk_name = channel_map[t_key]
-            notes = tracks_data[t_key].get("notes", [])
+            notes = main_notes[t_key]
             
             track_events = []
             # Track Name
@@ -111,6 +132,24 @@ class MidiFileBuilder:
                 
             track_chunk = self._create_track_chunk(track_events)
             track_chunks.append(track_chunk)
+
+        free_channels = [c for c in range(4, 16) if c != 9]
+        for (inst, notes), channel in zip(sorted(layers.items()), free_channels):
+            name = f"Layer · {inst}".encode("utf-8")
+            track_events = [(0, b'\xFF\x03' + encode_variable_length(len(name)) + name)]
+            track_events.append((0, bytes([0xC0 | channel, GM_PROGRAMS.get(inst, 48)])))
+            raw = []
+            for n in notes:
+                start_tick = int(n["time"] * self.ticks_per_beat)
+                end_tick = start_tick + max(1, int(n["duration"] * self.ticks_per_beat))
+                pitch = max(0, min(127, int(n["pitch"])))
+                vel = max(1, min(127, int(n.get("velocity", 80))))
+                raw.append((start_tick, 1, pitch, vel))
+                raw.append((end_tick, 0, pitch, 0))
+            raw.sort(key=lambda x: (x[0], x[1]))
+            for tick, ev_type, pitch, vel in raw:
+                track_events.append((tick, bytes([(0x90 if ev_type == 1 else 0x80) | channel, pitch, vel])))
+            track_chunks.append(self._create_track_chunk(track_events))
             
         # Header chunk: MThd
         # Format 1, num_tracks = len(track_chunks), division = ticks_per_beat

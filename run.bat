@@ -28,12 +28,22 @@ if not defined PY (
 REM --- 필수 패키지 확인 ---
 %PY% -c "import fastapi, uvicorn, edge_tts" > nul 2>&1
 if errorlevel 1 (
-    echo 필요한 패키지를 설치합니다: pip install -r requirements.txt
-    %PY% -m pip install -r requirements.txt
+    echo 필요한 패키지를 설치합니다: fastapi uvicorn edge-tts
+    %PY% -m pip install "fastapi>=0.110" "uvicorn>=0.27" "edge-tts>=6.1"
     if errorlevel 1 (
         echo [오류] 패키지 설치에 실패했습니다.
         pause
         exit /b 1
+    )
+)
+
+REM --- 가사 노래 보컬용 패키지 (없어도 앱은 실행됨) ---
+%PY% -c "import numpy, soundfile, pyworld" > nul 2>&1
+if errorlevel 1 (
+    echo 가사 노래 보컬용 패키지를 설치합니다: numpy soundfile pyworld
+    %PY% -m pip install "numpy>=1.24" "soundfile>=0.12" "pyworld>=0.3.4"
+    if errorlevel 1 (
+        echo [안내] 가사 노래 보컬 패키지를 설치하지 못했습니다. 이 기능만 빼고 실행합니다.
     )
 )
 

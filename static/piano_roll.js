@@ -234,6 +234,7 @@ class PianoRoll {
                     const ghostColor = tId === "chords" ? "rgba(139, 92, 246, 0.22)" :
                                        tId === "bass" ? "rgba(59, 130, 246, 0.22)" :
                                        tId === "lead" ? "rgba(16, 185, 129, 0.22)" :
+                                       tId === "gugak" ? "rgba(249, 115, 22, 0.24)" :
                                        "rgba(245, 158, 11, 0.22)";
 
                     ctx.fillStyle = ghostColor;
@@ -253,7 +254,8 @@ class PianoRoll {
         const activeNotes = this.getActiveTrackNotes();
         const activeColor = this.activeTrackId === "lead" ? "#10B981" :
                             this.activeTrackId === "chords" ? "#8B5CF6" :
-                            this.activeTrackId === "bass" ? "#3B82F6" : "#F59E0B";
+                            this.activeTrackId === "bass" ? "#3B82F6" :
+                            this.activeTrackId === "gugak" ? "#F97316" : "#F59E0B";
 
         for (const note of activeNotes) {
             const nx = this.beatToX(note.time);

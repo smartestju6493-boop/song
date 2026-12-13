@@ -14,3 +14,6 @@ Thumbs.db
 
 # Local output
 *.log
+
+# 가사 노래 보컬 음절 캐시
+voicebank_cache/

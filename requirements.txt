@@ -2,3 +2,7 @@
 fastapi>=0.110
 uvicorn>=0.27
 edge-tts>=6.1
+# 가사 노래 보컬 (TTS 음절을 멜로디에 맞춰 부르게 함). 설치가 안 되면 이 기능만 꺼집니다.
+numpy>=1.24
+soundfile>=0.12
+pyworld>=0.3.4

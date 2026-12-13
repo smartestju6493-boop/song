@@ -24,6 +24,10 @@ from prompt_semantic_mapper import prompt_mapper
 from vocal_manager import vocal_manager
 from poetry_form import analyze_poem
 from traditional_composer import traditional_composer, apply_version_layout
+from fusion_composer import fusion_composer, has_tags
+from fusion_lyrics import arrange_song, LYRIC_STYLES
+import singing_voice
+from fusion_genres import GENRES as FUSION_GENRES, VARIATIONS as FUSION_VARIATIONS
 from traditional_theory import options_payload
 from classical_poems import preset_summaries, get_preset
 
@@ -133,6 +137,95 @@ async def api_analyze_poem(payload: Dict[str, Any] = Body(...)):
     return analyze_poem(lyrics, form_override=form)
 
 
+def _is_fusion(project_or_payload: Optional[Dict[str, Any]]) -> bool:
+    if not project_or_payload:
+        return False
+    return project_or_payload.get("style") == "fusion" or project_or_payload.get("genre") == "fusion"
+
+
+def _rebirth_for(preset_id: Optional[str], poem: str) -> Optional[Dict[str, Any]]:
+    """Hand-written hook/paraphrase of a preset, used only while the poem is still that preset's text."""
+    if not preset_id:
+        return None
+    preset = get_preset(preset_id)
+    if not preset or not preset.get("rebirth"):
+        return None
+    norm = lambda t: "".join((t or "").split())
+    return preset["rebirth"] if norm(preset["lyrics"]) == norm(poem) else None
+
+
+@app.get("/api/fusion/genres")
+async def api_fusion_genres():
+    """현대 재탄생 장르 목록과 변주 종류."""
+    return {
+        "genres": [{"id": k, "name": g["name"], "bpm": g["bpm"], "direction": g["direction"],
+                    "recommended_use": g["recommended_use"], "track_names": g["track_names"]}
+                   for k, g in FUSION_GENRES.items()],
+        "variations": FUSION_VARIATIONS,
+    }
+
+
+@app.post("/api/fusion/arrange")
+async def api_fusion_arrange(payload: Dict[str, Any] = Body(...)):
+    """시 → 현대 노래 가사 구성 (현대어 개사 또는 원문 살리기) 과 정서 분석."""
+    poem = payload.get("poem", "")
+    if not poem.strip():
+        raise HTTPException(status_code=400, detail="Poem text cannot be empty.")
+    form = payload.get("form")
+    rebirth = _rebirth_for(payload.get("preset_id"), poem)
+    return arrange_song(poem, rebirth, None if form in (None, "", "auto") else form,
+                        lyric_style=_lyric_style(payload))
+
+
+@app.post("/api/fusion/variations")
+async def api_fusion_variations(payload: Dict[str, Any] = Body(...)):
+    """고른 버전을 남기고 같은 장르의 변주(새 훅·리듬·키)를 만듭니다."""
+    project = payload.get("project")
+    version = payload.get("version", "A")
+    if not _is_fusion(project) or version not in project.get("versions", {}):
+        raise HTTPException(status_code=400, detail="Invalid fusion project or version.")
+    try:
+        return fusion_composer.make_variations(project, version)
+    except Exception as e:
+        raise HTTPException(status_code=500, detail=f"Variation failed: {str(e)}")
+
+
+def _lyric_style(payload: Dict[str, Any]) -> str:
+    style = payload.get("lyric_style") or "modern"
+    return style if style in LYRIC_STYLES else "modern"
+
+
+def _compose_fusion(payload: Dict[str, Any]) -> Dict[str, Any]:
+    poem = payload.get("poem") or ""
+    song_lyrics = payload.get("song_lyrics") or ""
+    lyrics = payload.get("lyrics") or ""
+    if not poem and lyrics:
+        if has_tags(lyrics):
+            song_lyrics = song_lyrics or lyrics
+        else:
+            poem = lyrics
+    if not poem.strip() and not song_lyrics.strip():
+        raise HTTPException(status_code=400, detail="Poem text cannot be empty.")
+    seed = payload.get("seed")
+    try:
+        seed = int(seed) if seed not in (None, "") else None
+    except (TypeError, ValueError):
+        seed = None
+    genres = payload.get("genres")
+    return fusion_composer.compose(
+        poem=poem,
+        song_lyrics=song_lyrics or None,
+        rebirth=_rebirth_for(payload.get("preset_id"), poem),
+        key=payload.get("key") or "auto",
+        vocal_range=payload.get("vocal_range", "female"),
+        seed=seed,
+        title=payload.get("title"),
+        genres=genres if isinstance(genres, list) and genres else None,
+        preset_id=payload.get("preset_id"),
+        lyric_style=_lyric_style(payload),
+    )
+
+
 def _compose_gugak(payload: Dict[str, Any]) -> Dict[str, Any]:
     lyrics = payload.get("lyrics", "")
     if not lyrics.strip():
@@ -159,6 +252,13 @@ def _compose_gugak(payload: Dict[str, Any]) -> Dict[str, Any]:
 
 @app.post("/api/compose")
 async def api_compose(payload: Dict[str, Any] = Body(...)):
+    if _is_fusion(payload):
+        try:
+            return _compose_fusion(payload)
+        except HTTPException:
+            raise
+        except Exception as e:
+            raise HTTPException(status_code=500, detail=f"Composition failed: {str(e)}")
     if _is_gugak(payload):
         try:
             return _compose_gugak(payload)
@@ -204,6 +304,11 @@ async def api_regenerate(payload: Dict[str, Any] = Body(...)):
     if not project or not section_name:
         raise HTTPException(status_code=400, detail="Missing project data or section name.")
         
+    if _is_fusion(project):
+        try:
+            return fusion_composer.regenerate_section(project, section_name, track_target, modifier)
+        except Exception as e:
+            raise HTTPException(status_code=500, detail=f"Section regeneration failed: {str(e)}")
     if _is_gugak(project):
         try:
             return traditional_composer.regenerate_section(project, section_name, track_target, modifier)
@@ -231,6 +336,11 @@ async def api_update_line(payload: Dict[str, Any] = Body(...)):
     if not project or not section_name or not new_text.strip():
         raise HTTPException(status_code=400, detail="Missing project, section name, or new text.")
         
+    if _is_fusion(project):
+        try:
+            return fusion_composer.update_line(project, section_name, line_index, new_text)
+        except Exception as e:
+            raise HTTPException(status_code=500, detail=f"Line update failed: {str(e)}")
     if _is_gugak(project):
         try:
             return traditional_composer.update_line(project, section_name, line_index, new_text)
@@ -971,6 +1081,10 @@ async def api_resync_melody(payload: Dict[str, Any] = Body(...)):
     new_lyrics = payload.get("new_lyrics")
     active_version = payload.get("active_version", project.get("active_version", "A"))
     
+    if _is_fusion(project):
+        if active_version in project.get("versions", {}):
+            project["active_version"] = active_version
+        return fusion_composer.resync(project, new_lyrics)
     if _is_gugak(project):
         if active_version in project.get("versions", {}):
             project["active_version"] = active_version
@@ -1083,6 +1197,40 @@ async def api_render_vocal(payload: Dict[str, Any] = Body(...)):
         "clips": clips,
         "errors": errors,
     }
+
+@app.get("/api/sing/status")
+async def api_sing_status():
+    """가사 노래 보컬을 쓸 수 있는지 (필요한 패키지·오프라인 음성 설정)."""
+    ok, msg = singing_voice.available()
+    return {"available": ok, "message": msg,
+            "engine_preference": os.environ.get("LYRICFLOW_SING_TTS", "auto"),
+            "offline_model": bool(os.environ.get("LYRICFLOW_SING_TTS_MODEL"))}
+
+
+@app.post("/api/sing")
+async def api_sing(payload: Dict[str, Any] = Body(...)):
+    """리드 멜로디에 맞춰 가사를 '부르는' 보컬 클립을 만듭니다 (TTS 음절 + WORLD 음높이·박자 맞춤)."""
+    project = payload.get("project")
+    version = payload.get("version") or (project or {}).get("active_version") or "A"
+    if not project or version not in (project.get("versions") or {}):
+        raise HTTPException(status_code=400, detail="Invalid project or version for singing.")
+    ok, msg = singing_voice.available()
+    if not ok:
+        raise HTTPException(status_code=503, detail=msg)
+    preset = vocal_manager.get_preset(payload.get("preset_id") or "") if payload.get("preset_id") else None
+    if preset and preset.get("voice_id"):
+        voice = preset["voice_id"]
+    else:
+        voice = "ko-KR-InJoonNeural" if project.get("vocal_range") == "male" else "ko-KR-SunHiNeural"
+    try:
+        result = await singing_voice.sing(project, version, voice=voice)
+    except singing_voice.SingingUnavailable as e:
+        raise HTTPException(status_code=502, detail=f"가사 보컬을 만들지 못했습니다. {e} (edge-tts는 인터넷이 필요합니다)")
+    except ValueError as e:
+        raise HTTPException(status_code=400, detail=str(e))
+    result["preset_id"] = (preset or {}).get("id")
+    return result
+
 
 if __name__ == "__main__":
     print("Starting LyricFlow AI Server on http://127.0.0.1:8000 ...")
