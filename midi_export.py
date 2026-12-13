@@ -6,6 +6,8 @@ Encodes multi-track song events into binary .mid format without external depende
 import struct
 from typing import List, Dict, Any
 
+from traditional_theory import GM_PROGRAMS
+
 def encode_variable_length(value: int) -> bytes:
     """Encode an integer into MIDI variable-length quantity."""
     buffer = value & 0x7F
@@ -29,10 +31,11 @@ class MidiFileBuilder:
         Channel 2: Bass
         Channel 9: Drums (Standard GM Drum Channel 10, 0-indexed is 9)
         """
-        bpm = project_data.get("bpm", 95)
         title = project_data.get("title", "LyricFlow AI")
         ver_data = project_data["versions"].get(version_key, list(project_data["versions"].values())[0])
         tracks_data = ver_data.get("tracks", {})
+        # 국악 projects carry a tempo per version (each version has its own 장단 빠르기)
+        bpm = ver_data.get("bpm", project_data.get("bpm", 95))
         
         # Microseconds per quarter note
         tempo_val = int(60_000_000 / max(30, min(300, bpm)))
@@ -40,7 +43,8 @@ class MidiFileBuilder:
         # Track 0: Conductor / Tempo track
         tempo_events = []
         # Meta event: Track name
-        tempo_events.append((0, b'\xFF\x03' + encode_variable_length(len(title)) + title.encode('utf-8', errors='ignore')))
+        title_bytes = title.encode('utf-8', errors='ignore')
+        tempo_events.append((0, b'\xFF\x03' + encode_variable_length(len(title_bytes)) + title_bytes))
         # Meta event: Set Tempo
         tempo_bytes = struct.pack(">I", tempo_val)[1:] # 3 bytes
         tempo_events.append((0, b'\xFF\x51\x03' + tempo_bytes))
@@ -69,7 +73,13 @@ class MidiFileBuilder:
             track_events.append((0, b'\xFF\x03' + encode_variable_length(len(trk_name)) + trk_name.encode('utf-8')))
             
             # Program Change (Instrument)
-            if t_key == "lead":
+            instrument = tracks_data[t_key].get("instrument")
+            if tracks_data[t_key].get("name"):
+                trk_name = tracks_data[t_key]["name"]
+                track_events[0] = (0, b'\xFF\x03' + encode_variable_length(len(trk_name.encode('utf-8'))) + trk_name.encode('utf-8'))
+            if instrument in GM_PROGRAMS and t_key != "drums":
+                track_events.append((0, bytes([0xC0 | channel, GM_PROGRAMS[instrument]])))
+            elif t_key == "lead":
                 track_events.append((0, bytes([0xC0 | channel, 54]))) # Voice Oohs / Synth Lead
             elif t_key == "chords":
                 track_events.append((0, bytes([0xC0 | channel, 0])))  # Acoustic Grand Piano

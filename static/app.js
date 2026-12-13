@@ -20,6 +20,11 @@ class LyricFlowApp {
         this.customPromptData = null;
         this.editingStructureSections = [];
         this.vocalPresets = { built_in: [], custom: [] };
+
+        // 국악 (traditional) mode
+        this.gugakOptions = null;
+        this.classicalPoems = [];
+        this.poetryPilots = [];
         
         this.init();
     }
@@ -53,11 +58,17 @@ class LyricFlowApp {
         };
 
         this.bindEvents();
+        this.bindGugakEvents();
         await this.loadTemplatesAndPresets();
         await this.loadVocalPresets();
-        
-        // Auto-load first sample and generate initial song
-        if (this.samples.length > 0) {
+        await this.loadGugakData();
+        this.updateGugakModeUI();
+
+        // Start with a classical poem in 국악 mode (fallback: first pop sample)
+        if (this.classicalPoems.length > 0) {
+            this.loadClassicalPreset(this.classicalPoems[0].id, { silent: true });
+            this.generateComposition();
+        } else if (this.samples.length > 0) {
             this.applySample(this.samples[0]);
             this.generateComposition();
         }
@@ -199,6 +210,7 @@ class LyricFlowApp {
                 target.classList.remove("border-gray-700");
 
                 if (target.dataset.genre) document.getElementById("select-genre").value = target.dataset.genre;
+                if (this.updateGugakModeUI) this.updateGugakModeUI();
                 if (target.dataset.mood) document.getElementById("select-mood").value = target.dataset.mood;
                 if (target.dataset.bpm) document.getElementById("input-bpm").value = target.dataset.bpm;
                 if (target.dataset.key) document.getElementById("select-key").value = target.dataset.key;
@@ -296,7 +308,10 @@ class LyricFlowApp {
         const selectPilot = document.getElementById("select-poetry-pilot");
         if (selectPilot) {
             selectPilot.addEventListener("change", (e) => {
-                if (e.target.value) this.loadPoetryPilot(e.target.value);
+                const val = e.target.value;
+                if (!val) return;
+                if (val.startsWith("classical:")) this.loadClassicalPreset(val.slice("classical:".length));
+                else this.loadPoetryPilot(val);
             });
         }
 
@@ -318,6 +333,29 @@ class LyricFlowApp {
                 if (this.currentProject) {
                     this.currentProject.bpm = newBpm;
                     this.audioEngine.bpm = newBpm;
+                }
+            });
+        }
+    }
+
+    bindGugakEvents() {
+        const lyricsInput = document.getElementById("input-lyrics");
+        if (lyricsInput) {
+            lyricsInput.addEventListener("input", (e) => {
+                if (e.isTrusted) { this.pendingTitle = null; this.presetOverrides = null; }
+            });
+        }
+        const genreSel = document.getElementById("select-genre");
+        if (genreSel) genreSel.addEventListener("change", () => this.updateGugakModeUI());
+        const btnAnalyze = document.getElementById("btn-analyze-poem");
+        if (btnAnalyze) btnAnalyze.addEventListener("click", () => this.analyzePoem());
+        const vocalMode = document.getElementById("select-vocal-mode");
+        if (vocalMode) {
+            vocalMode.addEventListener("change", async () => {
+                this.updateVocalModeUI();
+                if (this.currentProject) {
+                    const ok = await this.renderNeuralVocals();
+                    if (ok) this.showToast(this.vocalMode() === "chang" ? "창 가이드 보컬로 전환했습니다." : "시 낭독 음성을 준비했습니다.", "info");
                 }
             });
         }
@@ -350,11 +388,7 @@ class LyricFlowApp {
             const pilotRes = await fetch("/api/poetry-pilots");
             if (pilotRes.ok) {
                 this.poetryPilots = await pilotRes.json();
-                const pilotSelect = document.getElementById("select-poetry-pilot");
-                if (pilotSelect && this.poetryPilots.length > 0) {
-                    pilotSelect.innerHTML = `<option value="">-- 한국 대표 명시 5편 선택 --</option>` +
-                        this.poetryPilots.map(p => `<option value="${p.id}">${p.poet} - ${p.poem_title} (${p.anthology.split('(')[0].trim()})</option>`).join("");
-                }
+                this.renderWorksSelect();
             }
         } catch (err) {
             console.error("Failed to load templates or presets:", err);
@@ -442,6 +476,7 @@ class LyricFlowApp {
     applySample(sample) {
         document.getElementById("input-lyrics").value = sample.lyrics;
         document.getElementById("select-genre").value = sample.genre;
+        if (this.updateGugakModeUI) this.updateGugakModeUI();
         document.getElementById("select-mood").value = sample.mood;
         document.getElementById("input-bpm").value = sample.bpm;
         document.getElementById("select-key").value = sample.key;
@@ -493,7 +528,29 @@ class LyricFlowApp {
         if (!this.currentProject || !this.currentProject.versions[ver]) return;
         this.activeVersion = ver;
         this.currentProject.active_version = ver;
+        this.highlightVersionTab(ver);
 
+        if (this.currentProject.style === "gugak") {
+            // Each version has its own 장단 → own tempo and section lengths
+            this.applyVersionLayout(this.currentProject, ver);
+            const sel = this.selectedSection ? this.selectedSection.name : null;
+            this.selectedSection = this.currentProject.sections.find(s => s.name === sel) || null;
+            this.audioEngine.stop();
+            this.audioEngine.setProject(this.currentProject, this.activeVersion);
+            this.pianoRoll.setProject(this.currentProject, this.activeVersion, this.activeTrackId);
+            this.renderTimeline();
+            this.renderLeadSheet();
+            this.updateProjectLabels();
+            if (this.vocalMode() !== "chang") this.renderNeuralVocals();
+            return;
+        }
+
+        this.audioEngine.setProject(this.currentProject, this.activeVersion);
+        this.pianoRoll.setActiveVersion(this.activeVersion);
+        this.renderLeadSheet();
+    }
+
+    highlightVersionTab(ver) {
         document.querySelectorAll(".version-tab").forEach(tab => {
             if (tab.dataset.version === ver) {
                 tab.classList.add("bg-indigo-600", "text-white", "font-semibold");
@@ -503,10 +560,6 @@ class LyricFlowApp {
                 tab.classList.add("bg-gray-800", "text-gray-400");
             }
         });
-
-        this.audioEngine.setProject(this.currentProject, this.activeVersion);
-        this.pianoRoll.setActiveVersion(this.activeVersion);
-        this.renderLeadSheet();
     }
 
     switchTrack(trackId) {
@@ -537,21 +590,33 @@ class LyricFlowApp {
         const scaleType = document.getElementById("select-scale").value;
         const vocalRange = document.getElementById("select-vocal-range").value;
 
+        const isGugak = genre === "gugak";
+        const payload = isGugak ? {
+            lyrics,
+            genre: "gugak",
+            style: "gugak",
+            mood,
+            key: key || "auto",
+            vocal_range: vocalRange,
+            title: this.pendingTitle || null,
+            ...this.collectGugakChoices(),
+        } : {
+            lyrics,
+            genre,
+            mood,
+            bpm,
+            key: key === "auto" ? "C" : key,
+            scale_type: scaleType,
+            vocal_range: vocalRange,
+            harmony: this.customPromptData ? this.customPromptData.harmony : null,
+            template_sections: this.currentTemplate ? this.currentTemplate.sections : null,
+        };
+
         try {
             const res = await fetch("/api/compose", {
                 method: "POST",
                 headers: { "Content-Type": "application/json" },
-                body: JSON.stringify({
-                    lyrics,
-                    genre,
-                    mood,
-                    bpm,
-                    key,
-                    scale_type: scaleType,
-                    vocal_range: vocalRange,
-                    harmony: this.customPromptData ? this.customPromptData.harmony : null,
-                    template_sections: this.currentTemplate ? this.currentTemplate.sections : null,
-                })
+                body: JSON.stringify(payload)
             });
 
             if (!res.ok) {
@@ -561,6 +626,9 @@ class LyricFlowApp {
 
             this.currentProject = await res.json();
             this.activeVersion = "A";
+            this.selectedSection = null;
+            this.highlightVersionTab("A");
+            this.updateProjectLabels();
 
             // Update UI title
             const titleElem = document.getElementById("project-title");
@@ -578,12 +646,22 @@ class LyricFlowApp {
             // Render Neural Vocals synchronized with accompaniment
             const vocalOk = await this.renderNeuralVocals();
 
-            this.showToast(
-                vocalOk
-                    ? "곡 초안(버전 A, B, C)과 AI 보컬이 성공적으로 생성되었습니다!"
-                    : "곡 초안(버전 A, B, C)이 생성되었습니다. (가이드 보컬은 생성되지 않았습니다)",
-                "success"
-            );
+            if (this.currentProject.style === "gugak") {
+                const form = this.currentProject.poem ? this.currentProject.poem.form_name : "시";
+                this.showToast(
+                    vocalOk
+                        ? `[${form}] 정가풍·민요풍·창작국악 세 가지 버전을 만들었습니다. 재생해 보세요!`
+                        : `[${form}] 곡은 만들었지만 시 낭독 음성은 생성되지 않았습니다.`,
+                    "success"
+                );
+            } else {
+                this.showToast(
+                    vocalOk
+                        ? "곡 초안(버전 A, B, C)과 AI 보컬이 성공적으로 생성되었습니다!"
+                        : "곡 초안(버전 A, B, C)이 생성되었습니다. (가이드 보컬은 생성되지 않았습니다)",
+                    "success"
+                );
+            }
 
         } catch (err) {
             console.error(err);
@@ -716,6 +794,7 @@ class LyricFlowApp {
             this.audioEngine.setProject(this.currentProject, this.activeVersion);
             this.pianoRoll.setProject(this.currentProject, this.activeVersion, this.activeTrackId);
             this.renderLeadSheet();
+            this.renderTimeline();
 
             const sec = this.currentProject.sections.find(s => s.name === targetSecName);
             if (sec) {
@@ -806,12 +885,16 @@ class LyricFlowApp {
             this.audioEngine.setProject(this.currentProject, this.activeVersion);
             this.pianoRoll.setProject(this.currentProject, this.activeVersion, this.activeTrackId);
             this.renderLeadSheet();
+            this.renderTimeline();
             this.updateTuneLineSelect();
 
             // Seek to line start to preview
             const totalLines = Math.max(1, this.selectedSection.lines.length);
             const measuresPerLine = Math.max(1.0, this.selectedSection.measures / totalLines);
-            const lineStartBeat = (this.selectedSection.start_measure + (lineIdx * measuresPerLine)) * 4;
+            const tunedLine = this.selectedSection.lines[lineIdx];
+            const lineStartBeat = (tunedLine && tunedLine.start_beat !== undefined)
+                ? tunedLine.start_beat
+                : (this.selectedSection.start_measure + (lineIdx * measuresPerLine)) * 4;
             this.audioEngine.seek(lineStartBeat);
             this.pianoRoll.setPlayhead(lineStartBeat);
 
@@ -828,6 +911,10 @@ class LyricFlowApp {
     renderLeadSheet() {
         const container = document.getElementById("leadsheet-content");
         if (!container || !this.currentProject) return;
+        if (this.currentProject.style === "gugak") {
+            this.renderGugakLeadSheet(container);
+            return;
+        }
 
         const ver = this.currentProject.versions[this.activeVersion];
         const sheetChords = (ver && ver.sheet_chords) ? ver.sheet_chords : [];
@@ -981,9 +1068,14 @@ class LyricFlowApp {
 
                 document.getElementById("project-title").innerText = project.title;
                 document.getElementById("input-bpm").value = project.bpm;
-                document.getElementById("select-key").value = project.key;
+                document.getElementById("select-key").value = project.style === "gugak" ? "auto" : project.key;
                 document.getElementById("select-genre").value = project.genre;
+                if (this.updateGugakModeUI) this.updateGugakModeUI();
                 document.getElementById("select-mood").value = project.mood;
+                this.selectedSection = null;
+                this.highlightVersionTab(this.activeVersion);
+                this.updateGugakModeUI();
+                this.updateProjectLabels();
 
                 this.audioEngine.setProject(project, this.activeVersion);
                 this.pianoRoll.setProject(project, this.activeVersion, this.activeTrackId);
@@ -1269,6 +1361,7 @@ class LyricFlowApp {
         // Fill UI fields
         document.getElementById("input-lyrics").value = lyricsText;
         document.getElementById("select-genre").value = data.settings.app_genre_id || data.genre;
+        if (this.updateGugakModeUI) this.updateGugakModeUI();
         document.getElementById("select-mood").value = data.settings.app_mood_id || data.mood;
         document.getElementById("input-bpm").value = data.settings.bpm;
         document.getElementById("select-key").value = data.settings.key;
@@ -1428,9 +1521,12 @@ class LyricFlowApp {
                 });
                 if (res.ok) {
                     this.currentProject = await res.json();
+                    this.selectedSection = null;
                     this.audioEngine.setProject(this.currentProject, this.activeVersion);
                     this.pianoRoll.setProject(this.currentProject, this.activeVersion, this.activeTrackId);
                     this.renderLeadSheet();
+                    this.renderTimeline();
+                    this.updateRegenerateSectionSelect();
                     const vocalOk = await this.renderNeuralVocals();
                     this.showToast(
                         vocalOk
@@ -1799,6 +1895,7 @@ class LyricFlowApp {
 
             // Apply suggested values into UI
             document.getElementById("select-genre").value = data.suggested_genre;
+            if (this.updateGugakModeUI) this.updateGugakModeUI();
             document.getElementById("input-bpm").value = data.suggested_bpm;
             document.getElementById("select-key").value = data.suggested_key;
             document.getElementById("select-scale").value = data.suggested_scale;
@@ -1875,10 +1972,18 @@ class LyricFlowApp {
         setVal("input-negative-prompt", pilot.negative_prompt);
 
         // 4. Set Musical Parameters
-        setVal("select-genre", pilot.recommended_genre);
-        setVal("input-bpm", pilot.recommended_bpm);
-        setVal("select-key", pilot.recommended_key);
-        setVal("select-scale", pilot.recommended_scale);
+        this.presetOverrides = null;
+        this.pendingTitle = pilot.poem_title;
+        if (!this.isGugakMode()) {
+            setVal("select-genre", pilot.recommended_genre);
+            setVal("input-bpm", pilot.recommended_bpm);
+            setVal("select-key", pilot.recommended_key);
+            setVal("select-scale", pilot.recommended_scale);
+        } else {
+            setVal("select-gugak-form", "auto");
+            this.analyzePoem({ quiet: true });
+        }
+        if (this.updateGugakModeUI) this.updateGugakModeUI();
 
         // 5. Apply recommended template
         const structSelect = document.getElementById("select-structure-template");
@@ -2417,6 +2522,11 @@ class LyricFlowApp {
      */
     async renderNeuralVocals() {
         if (!this.currentProject) return false;
+        if (this.vocalMode() === "chang") {
+            // 창 가이드는 브라우저에서 가락을 따라 바로 합성되므로 TTS가 필요 없음
+            await this.audioEngine.setVocalClips([]);
+            return true;
+        }
         const sel = document.getElementById("select-vocal-preset");
         const presetId = sel?.value || "preset_sunhi";
 
@@ -2455,6 +2565,300 @@ class LyricFlowApp {
             this.showToast("가이드 보컬 생성 중 오류: " + err.message, "warning");
             return false;
         }
+    }
+
+    // ==================================================================
+    // 국악 (traditional Korean) mode
+    // ==================================================================
+    escapeHtml(text) {
+        return String(text ?? "").replace(/[&<>"']/g, c => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
+    }
+
+    isGugakMode() {
+        const g = document.getElementById("select-genre");
+        return g && g.value === "gugak";
+    }
+
+    vocalMode() {
+        const sel = document.getElementById("select-vocal-mode");
+        const mode = sel ? sel.value : "chang";
+        // 창 가이드는 국악 프로젝트에서만 의미가 있음 (팝 모드는 기존 TTS 보컬)
+        if (this.currentProject && this.currentProject.style !== "gugak" && mode === "chang") return "recite";
+        return mode;
+    }
+
+    async loadGugakData() {
+        try {
+            const [optRes, poemRes] = await Promise.all([fetch("/api/gugak/options"), fetch("/api/classical-poems")]);
+            if (optRes.ok) this.gugakOptions = await optRes.json();
+            if (poemRes.ok) this.classicalPoems = await poemRes.json();
+        } catch (err) {
+            console.error("Failed to load gugak data:", err);
+        }
+        const opt = this.gugakOptions;
+        if (opt) {
+            const fill = (id, items, label) => {
+                const el = document.getElementById(id);
+                if (!el) return;
+                const first = el.querySelector("option");
+                el.innerHTML = "";
+                if (first) el.appendChild(first);
+                items.forEach(it => {
+                    const o = document.createElement("option");
+                    o.value = it.id;
+                    o.textContent = label(it);
+                    el.appendChild(o);
+                });
+            };
+            fill("select-gugak-form", opt.forms, f => f.name);
+            fill("select-gugak-jangdan", opt.jangdan, j => `${j.name} (${j.family})`);
+            fill("select-gugak-tori", opt.tori, t => `${t.name} — ${t.region.split(" (")[0]}`);
+        }
+        this.renderWorksSelect();
+    }
+
+    renderWorksSelect() {
+        const sel = document.getElementById("select-poetry-pilot");
+        if (!sel) return;
+        sel.innerHTML = "";
+        const head = document.createElement("option");
+        head.value = "";
+        head.textContent = "-- 시조·고려가요·가사·민요·근대시 선택 --";
+        sel.appendChild(head);
+        const groups = {};
+        (this.classicalPoems || []).forEach(p => { (groups[p.category] = groups[p.category] || []).push(p); });
+        ["시조", "고려가요", "가사", "민요"].forEach(cat => {
+            if (!groups[cat]) return;
+            const og = document.createElement("optgroup");
+            og.label = `고전 시가 · ${cat}`;
+            groups[cat].forEach(p => {
+                const o = document.createElement("option");
+                o.value = `classical:${p.id}`;
+                o.textContent = `${p.poet} — ${p.poem_title}`;
+                og.appendChild(o);
+            });
+            sel.appendChild(og);
+        });
+        if (this.poetryPilots && this.poetryPilots.length) {
+            const og = document.createElement("optgroup");
+            og.label = "근대시 (저작권 검토 예시)";
+            this.poetryPilots.forEach(p => {
+                const o = document.createElement("option");
+                o.value = p.id;
+                o.textContent = `${p.poet} — ${p.poem_title}`;
+                og.appendChild(o);
+            });
+            sel.appendChild(og);
+        }
+    }
+
+    updateGugakModeUI() {
+        const gugak = this.isGugakMode();
+        const toggle = (id, show) => { const el = document.getElementById(id); if (el) el.classList.toggle("hidden", !show); };
+        toggle("gugak-panel", gugak);
+        toggle("mood-cards-block", !gugak);
+        toggle("template-block", !gugak);
+        toggle("scale-field", !gugak);
+        const keyLabel = document.getElementById("label-key");
+        if (keyLabel) keyLabel.textContent = gugak ? "종지음" : "조성";
+        const keySel = document.getElementById("select-key");
+        if (keySel && !gugak && keySel.value === "auto") keySel.value = "C";
+        const label = document.getElementById("btn-compose-label");
+        if (label) label.textContent = gugak ? "국악 곡 만들기 (정가·민요·창작)" : "AI 전곡 초안 생성 (A/B/C)";
+        this.updateVocalModeUI();
+    }
+
+    updateVocalModeUI() {
+        const presetSel = document.getElementById("select-vocal-preset");
+        const modeSel = document.getElementById("select-vocal-mode");
+        if (modeSel) modeSel.classList.toggle("hidden", !this.isGugakMode());
+        if (presetSel) presetSel.classList.toggle("hidden", this.isGugakMode() && modeSel && modeSel.value === "chang");
+    }
+
+    collectGugakChoices() {
+        const val = id => { const el = document.getElementById(id); return el ? el.value : ""; };
+        const out = {};
+        const form = val("select-gugak-form");
+        if (form && form !== "auto") out.form = form;
+        const jd = val("select-gugak-jangdan");
+        const tori = val("select-gugak-tori");
+        const tempo = parseFloat(val("input-gugak-tempo"));
+        out.jangdan = {};
+        out.tori = {};
+        if (jd && jd !== "auto") out.jangdan.B = jd;
+        if (tori && tori !== "auto") { out.tori.B = tori; out.tori.C = tori; }
+        if (this.presetOverrides) {
+            Object.entries(this.presetOverrides.jangdan || {}).forEach(([v, id]) => { if (!(v in out.jangdan)) out.jangdan[v] = id; });
+            Object.entries(this.presetOverrides.tori || {}).forEach(([v, id]) => { if (!(v in out.tori)) out.tori[v] = id; });
+        }
+        if (!isNaN(tempo) && tempo > 0) out.tempo = { B: tempo };
+        return out;
+    }
+
+    loadClassicalPreset(presetId, opts = {}) {
+        const p = (this.classicalPoems || []).find(x => x.id === presetId);
+        if (!p) return;
+        const setVal = (id, v) => { const el = document.getElementById(id); if (el && v !== undefined && v !== null) el.value = v; };
+        setVal("select-genre", "gugak");
+        setVal("select-mood", p.recommended_mood || "emotional");
+        setVal("select-key", "auto");
+        setVal("select-gugak-form", p.form || "auto");
+        setVal("select-gugak-jangdan", (p.jangdan && p.jangdan.B) || "auto");
+        setVal("select-gugak-tori", (p.tori && p.tori.B) || "auto");
+        setVal("input-gugak-tempo", "");
+        this.presetOverrides = { jangdan: p.jangdan || {}, tori: p.tori || {} };
+        const lyricsInput = document.getElementById("input-lyrics");
+        if (lyricsInput) {
+            lyricsInput.value = p.lyrics;
+            lyricsInput.dispatchEvent(new Event("input"));
+        }
+        // Rights / credits panel
+        setVal("input-poem-title", p.poem_title);
+        setVal("input-poet-name", p.poet);
+        setVal("input-poem-origin", `${p.year} ${p.anthology}`);
+        setVal("input-poem-background", p.background);
+        setVal("input-meta-source", p.source_info);
+        setVal("input-meta-death-year", p.poet_death_year ?? "");
+        setVal("select-meta-usage-scope", p.usage_scope);
+        setVal("select-meta-permission", p.permission_status);
+        setVal("select-meta-published", p.is_published_edition ? "yes" : "no");
+        setVal("select-meta-visibility", p.youtube_visibility);
+        this.pendingTitle = p.poem_title;
+        const projectTitle = document.getElementById("project-title");
+        if (projectTitle) projectTitle.innerText = `${p.poem_title} (${p.poet})`;
+        this.updateGugakModeUI();
+        if (typeof this.updatePoetryCreditsPreview === "function") this.updatePoetryCreditsPreview();
+        this.analyzePoem({ quiet: true });
+        if (!opts.silent) this.showToast(`${p.poet} 「${p.poem_title}」을(를) 불러왔습니다. '국악 곡 만들기'를 누르세요.`, "success");
+    }
+
+    async analyzePoem(opts = {}) {
+        const lyrics = document.getElementById("input-lyrics")?.value || "";
+        const box = document.getElementById("gugak-analysis");
+        if (!box || !lyrics.trim()) return;
+        const form = document.getElementById("select-gugak-form")?.value || "auto";
+        try {
+            const res = await fetch("/api/analyze-poem", {
+                method: "POST",
+                headers: { "Content-Type": "application/json" },
+                body: JSON.stringify({ lyrics, form }),
+            });
+            if (!res.ok) throw new Error("분석 실패");
+            this.renderPoemAnalysis(await res.json());
+        } catch (err) {
+            if (!opts.quiet) this.showToast("형식 분석 중 오류: " + err.message, "error");
+        }
+    }
+
+    renderPoemAnalysis(a) {
+        const box = document.getElementById("gugak-analysis");
+        if (!box || !a) return;
+        const esc = t => this.escapeHtml(t);
+        let html = `<div class="flex items-center justify-between"><span class="font-bold text-amber-200">${esc(a.form_name)}</span>`;
+        html += `<span class="text-[10px] text-gray-500">${a.total_syllables}음절</span></div>`;
+        html += `<div class="text-[10px] text-gray-400">${esc(a.form_description)}</div>`;
+        (a.checks || []).forEach(c => {
+            html += `<div class="text-[10px] ${c.ok ? "text-emerald-400" : "text-amber-400"}">${c.ok ? "✓" : "!"} ${esc(c.message)}</div>`;
+        });
+        (a.sections || []).forEach(sec => {
+            if (!sec.lines.length) return;
+            html += `<div class="pt-1 text-[10px] font-bold text-indigo-300">${esc(sec.name)}</div>`;
+            sec.lines.forEach(l => {
+                const tag = l.label ? `<span class="mr-1 px-1 rounded bg-amber-900/60 text-amber-200">${esc(l.label)}</span>` : "";
+                const feet = l.eumbo_text.map(f => `<span class="px-1 rounded bg-gray-800 border border-gray-700">${esc(f)}<sub class="text-gray-500">${f.length}</sub></span>`).join(" ");
+                html += `<div class="text-[10px] leading-relaxed text-gray-200">${tag}${feet}</div>`;
+            });
+        });
+        box.innerHTML = html;
+        box.classList.remove("hidden");
+    }
+
+    applyVersionLayout(project, ver) {
+        const v = project.versions && project.versions[ver];
+        if (!v || !v.layout) return project;
+        project.active_version = ver;
+        project.bpm = v.bpm;
+        project.total_measures = v.total_measures;
+        project.key = v.final_note || project.key;
+        project.sections.forEach((sec, i) => {
+            const lay = v.layout[i];
+            if (!lay) return;
+            sec.start_measure = lay.start_measure;
+            sec.measures = lay.measures;
+            (sec.lines || []).forEach((line, j) => {
+                const ll = lay.lines[j];
+                if (ll) { line.start_beat = ll.start_beat; line.end_beat = ll.end_beat; }
+            });
+        });
+        const bpmInput = document.getElementById("input-bpm");
+        if (bpmInput) bpmInput.value = Math.round(project.bpm);
+        return project;
+    }
+
+    updateProjectLabels() {
+        const proj = this.currentProject;
+        if (!proj) return;
+        const defaults = {
+            tracks: { lead: "가이드 멜로디", chords: "코드 피아노", bass: "베이스", drums: "드럼" },
+            mixer: { lead: "가이드", chords: "건반", bass: "베이스", drums: "드럼" },
+            versions: { A: "원문 중심", B: "현대 팝 해석", C: "공간적 서정" },
+        };
+        const ver = proj.versions[this.activeVersion] || {};
+        ["lead", "chords", "bass", "drums"].forEach(t => {
+            const name = proj.style === "gugak" && ver.tracks && ver.tracks[t] ? ver.tracks[t].name : null;
+            const tab = document.getElementById(`track-label-${t}`);
+            if (tab) tab.textContent = name || defaults.tracks[t];
+            const mix = document.getElementById(`mixer-label-${t}`);
+            if (mix) { mix.textContent = name ? name.split(" (")[0] : defaults.mixer[t]; mix.title = name || ""; }
+        });
+        const vocalLabel = document.getElementById("mixer-label-vocal");
+        if (vocalLabel) vocalLabel.textContent = proj.style === "gugak" ? "🎤 낭독" : "🎤 보컬";
+        ["A", "B", "C"].forEach(v => {
+            const sub = document.getElementById(`version-sub-${v}`);
+            const data = proj.versions[v];
+            if (!sub || !data) return;
+            sub.textContent = proj.style === "gugak" ? (data.variant_name || "").split(" (")[0] : defaults.versions[v];
+            const tab = sub.closest(".version-tab");
+            if (tab) {
+                tab.title = proj.style === "gugak"
+                    ? `${data.variant_name}: ${data.jangdan_name} · ${data.tori_name} · ${data.bak_bpm}박/분\n${data.direction}`
+                    : (data.direction || tab.title);
+            }
+        });
+        const bpmInput = document.getElementById("input-bpm");
+        if (bpmInput && proj.bpm) bpmInput.value = Math.round(proj.bpm);
+    }
+
+    renderGugakLeadSheet(container) {
+        const proj = this.currentProject;
+        const ver = proj.versions[this.activeVersion] || {};
+        const esc = t => this.escapeHtml(t);
+        let html = `<div class="mb-4 p-2.5 rounded-lg bg-amber-950/30 border border-amber-800/40 text-xs space-y-1">`;
+        html += `<div class="font-bold text-amber-200">${esc(ver.variant_name || "")}</div>`;
+        html += `<div class="text-gray-300">${esc(proj.poem ? proj.poem.form_name : "")} · ${esc(ver.jangdan_name)} · ${esc(ver.tori_name)} · 종지음 ${esc(ver.final_note)} · ${ver.bak_bpm}박/분</div>`;
+        html += `<div class="text-[11px] text-gray-400">${esc(ver.direction || "")}</div>`;
+        html += `</div>`;
+        (proj.sections || []).forEach(sec => {
+            html += `<div class="mb-4 pb-3 border-b border-gray-800">`;
+            html += `<div class="flex items-center justify-between mb-1.5">`;
+            html += `<span class="text-xs font-bold text-indigo-400 px-2 py-0.5 rounded bg-indigo-950/60 border border-indigo-800">${esc(sec.name)}</span>`;
+            html += `<span class="text-[11px] text-gray-500 font-mono">${sec.measures}마디</span></div>`;
+            if (sec.lines && sec.lines.length) {
+                sec.lines.forEach(line => {
+                    const label = line.label ? `<span class="mr-1.5 text-[10px] px-1 rounded bg-amber-900/60 text-amber-200">${esc(line.label)}</span>` : "";
+                    const feet = (line.eumbo_text || [line.text]).map(esc).join(` <span class="text-gray-600">/</span> `);
+                    html += `<div class="text-sm text-gray-200 leading-relaxed">${label}${feet}</div>`;
+                });
+            } else {
+                html += `<div class="text-xs text-gray-500 italic">${sec.type === "Intro" ? "전주 (악기 다스름)" : "마무리 (장단 맺음)"}</div>`;
+            }
+            html += `</div>`;
+        });
+        const checks = proj.poem && proj.poem.checks ? proj.poem.checks : [];
+        if (checks.length) {
+            html += `<div class="text-[11px] space-y-0.5">` + checks.map(c => `<div class="${c.ok ? "text-emerald-400" : "text-amber-400"}">${c.ok ? "✓" : "!"} ${esc(c.message)}</div>`).join("") + `</div>`;
+        }
+        container.innerHTML = html;
     }
 
     showToast(message, type = "info") {

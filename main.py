@@ -22,6 +22,10 @@ from auto_generator import KeywordAutoGenerator
 from template_manager import template_manager
 from prompt_semantic_mapper import prompt_mapper
 from vocal_manager import vocal_manager
+from poetry_form import analyze_poem
+from traditional_composer import traditional_composer, apply_version_layout
+from traditional_theory import options_payload
+from classical_poems import preset_summaries, get_preset
 
 app = FastAPI(title="LyricFlow AI", version="1.0.0")
 
@@ -88,8 +92,78 @@ async def api_auto_generate(payload: Dict[str, Any] = Body(...)):
     result = auto_gen.generate_from_keywords(prompt)
     return result
 
+def _is_gugak(project_or_payload: Optional[Dict[str, Any]]) -> bool:
+    if not project_or_payload:
+        return False
+    return project_or_payload.get("style") == "gugak" or project_or_payload.get("genre") == "gugak"
+
+
+# ---------------------------------------------------------------------------
+# 국악 (traditional Korean) mode: options, poem analysis, classical presets
+# ---------------------------------------------------------------------------
+@app.get("/api/gugak/options")
+async def api_gugak_options():
+    """장단·토리·형식·버전 정의 (UI 선택지)."""
+    return options_payload()
+
+
+@app.get("/api/classical-poems")
+async def api_classical_poems():
+    """고전 시가 프리셋 (시조·고려가요·가사·민요)."""
+    return preset_summaries()
+
+
+@app.get("/api/classical-poems/{preset_id}")
+async def api_classical_poem(preset_id: str):
+    preset = get_preset(preset_id)
+    if not preset:
+        raise HTTPException(status_code=404, detail="Preset not found.")
+    return preset
+
+
+@app.post("/api/analyze-poem")
+async def api_analyze_poem(payload: Dict[str, Any] = Body(...)):
+    """시가 형식(시조·가사·고려가요·민요·자유시)과 장·음보 분석."""
+    lyrics = payload.get("lyrics", "")
+    if not lyrics.strip():
+        raise HTTPException(status_code=400, detail="Lyrics text cannot be empty.")
+    form = payload.get("form") or None
+    if form == "auto":
+        form = None
+    return analyze_poem(lyrics, form_override=form)
+
+
+def _compose_gugak(payload: Dict[str, Any]) -> Dict[str, Any]:
+    lyrics = payload.get("lyrics", "")
+    if not lyrics.strip():
+        lyrics = "청산리 벽계수야 수이 감을 자랑 마라\n일도창해하면 다시 오기 어려우니\n명월이 만공산하니 쉬어 간들 어떠리"
+    form = payload.get("form")
+    seed = payload.get("seed")
+    try:
+        seed = int(seed) if seed not in (None, "") else None
+    except (TypeError, ValueError):
+        seed = None
+    return traditional_composer.compose(
+        lyrics=lyrics,
+        mood=payload.get("mood", "emotional"),
+        form=None if form in (None, "", "auto") else form,
+        jangdan=payload.get("jangdan"),
+        tori=payload.get("tori"),
+        tempo=payload.get("tempo"),
+        key=payload.get("key") or "auto",
+        vocal_range=payload.get("vocal_range", "female"),
+        seed=seed,
+        title=payload.get("title"),
+    )
+
+
 @app.post("/api/compose")
 async def api_compose(payload: Dict[str, Any] = Body(...)):
+    if _is_gugak(payload):
+        try:
+            return _compose_gugak(payload)
+        except Exception as e:
+            raise HTTPException(status_code=500, detail=f"Composition failed: {str(e)}")
     lyrics = payload.get("lyrics", "")
     genre = payload.get("genre", "acoustic_pop")
     mood = payload.get("mood", "emotional")
@@ -130,6 +204,12 @@ async def api_regenerate(payload: Dict[str, Any] = Body(...)):
     if not project or not section_name:
         raise HTTPException(status_code=400, detail="Missing project data or section name.")
         
+    if _is_gugak(project):
+        try:
+            return traditional_composer.regenerate_section(project, section_name, track_target, modifier)
+        except Exception as e:
+            raise HTTPException(status_code=500, detail=f"Section regeneration failed: {str(e)}")
+
     try:
         updated = composer.regenerate_section(
             project_data=project,
@@ -151,6 +231,12 @@ async def api_update_line(payload: Dict[str, Any] = Body(...)):
     if not project or not section_name or not new_text.strip():
         raise HTTPException(status_code=400, detail="Missing project, section name, or new text.")
         
+    if _is_gugak(project):
+        try:
+            return traditional_composer.update_line(project, section_name, line_index, new_text)
+        except Exception as e:
+            raise HTTPException(status_code=500, detail=f"Line update failed: {str(e)}")
+
     try:
         updated = composer.update_single_line_lyrics(
             project_data=project,
@@ -163,6 +249,16 @@ async def api_update_line(payload: Dict[str, Any] = Body(...)):
         raise HTTPException(status_code=500, detail=f"Line update failed: {str(e)}")
 
 import urllib.parse
+
+@app.post("/api/apply-version")
+async def api_apply_version(payload: Dict[str, Any] = Body(...)):
+    """국악 프로젝트: 버전 전환 시 해당 버전의 장단 빠르기·구간 길이를 적용."""
+    project = payload.get("project")
+    version = payload.get("version", "A")
+    if not project or version not in project.get("versions", {}):
+        raise HTTPException(status_code=400, detail="Invalid project or version.")
+    return apply_version_layout(project, version)
+
 
 @app.post("/api/export-midi")
 async def api_export_midi(payload: Dict[str, Any] = Body(...)):
@@ -875,6 +971,11 @@ async def api_resync_melody(payload: Dict[str, Any] = Body(...)):
     new_lyrics = payload.get("new_lyrics")
     active_version = payload.get("active_version", project.get("active_version", "A"))
     
+    if _is_gugak(project):
+        if active_version in project.get("versions", {}):
+            project["active_version"] = active_version
+        return traditional_composer.resync(project, new_lyrics)
+
     resynced = composer.resync_melody_to_lyrics(
         project_data=project,
         new_lyrics=new_lyrics,
