@@ -12,7 +12,7 @@ from fastapi.testclient import TestClient
 
 from classical_poems import get_preset, preset_summaries
 from fusion_composer import FusionComposer, apply_layout, parse_song_lyrics, section_type_of
-from fusion_genres import GENRES, PENTATONIC
+from fusion_genres import GENRES, MAJOR_STEPS, USER_GENRE_PRIOR
 from fusion_lyrics import arrange_song
 from main import app
 from midi_export import MidiFileBuilder
@@ -25,9 +25,39 @@ def lead_notes_in(ver, start, end):
 
 
 class TestArrangement(unittest.TestCase):
-    def test_preset_arrangement_mixes_original_modern_and_hook(self):
+    def test_modern_rewrite_is_the_default(self):
         p = get_preset("sijo_cheongsanri")
         a = arrange_song(p["lyrics"], p["rebirth"])
+        self.assertEqual(a["lyric_style"], "modern")
+        self.assertTrue(a["modern_available"])
+        names = [s["name"] for s in a["sections"]]
+        self.assertEqual(names, ["Intro", "Verse 1 · 현대어", "Pre-Chorus · 현대어", "Chorus · 훅", "Interlude",
+                                 "Verse 2 · 현대어", "Pre-Chorus 2 · 현대어", "Chorus 2 · 훅", "Bridge · 원문",
+                                 "Final Chorus · 훅", "Outro"])
+        modern = p["rebirth"]["modern"]
+        sec = {s["name"]: s for s in a["sections"]}
+        self.assertEqual(sec["Verse 1 · 현대어"]["lines"], modern["verse1"])
+        self.assertEqual(sec["Chorus · 훅"]["lines"], modern["hook"])
+        # the original is quoted in the bridge
+        self.assertEqual(sec["Bridge · 원문"]["lines"], modern["bridge"])
+        self.assertIn("명월이 만공산하니", " ".join(sec["Bridge · 원문"]["lines"]))
+
+    def test_every_preset_has_modern_lyrics(self):
+        for p in preset_summaries():
+            with self.subTest(preset=p["id"]):
+                m = p["rebirth"]["modern"]
+                self.assertEqual((len(m["verse1"]), len(m["pre"]), len(m["hook"]), len(m["verse2"])), (4, 2, 4, 4))
+                self.assertTrue(m["bridge"])
+                self.assertEqual(arrange_song(p["lyrics"], p["rebirth"])["lyric_style"], "modern")
+
+    def test_custom_poem_falls_back_to_original_style(self):
+        a = arrange_song("바람이 불어오는 곳\n그곳으로 가네")
+        self.assertEqual((a["lyric_style"], a["modern_available"]), ("original", False))
+
+    def test_preset_arrangement_mixes_original_modern_and_hook(self):
+        p = get_preset("sijo_cheongsanri")
+        a = arrange_song(p["lyrics"], p["rebirth"], lyric_style="original")
+        self.assertEqual(a["lyric_style"], "original")
         names = [s["name"] for s in a["sections"]]
         self.assertEqual(names[0], "Intro")
         self.assertIn("Verse 1 · 원문", names)
@@ -47,8 +77,9 @@ class TestArrangement(unittest.TestCase):
         for p in preset_summaries():
             with self.subTest(preset=p["id"]):
                 self.assertIn("rebirth", p)
-                a = arrange_song(p["lyrics"], p["rebirth"])
-                self.assertIn("[Chorus · 훅]", a["song_lyrics"])
+                for style in ("modern", "original"):
+                    a = arrange_song(p["lyrics"], p["rebirth"], lyric_style=style)
+                    self.assertIn("[Chorus · 훅]", a["song_lyrics"])
 
     def test_auto_hook_from_key_line_without_preset(self):
         a = arrange_song(get_preset("sijo_dongjitdal")["lyrics"])
@@ -73,6 +104,13 @@ class TestMood(unittest.TestCase):
         self.assertEqual(top("sijo_dansimga"), "kpop_fusion")     # 절개·의지
         self.assertEqual(top("minyo_arirang"), "kpop_fusion")     # 흥
         self.assertEqual(top("sijo_cheongsanri"), "indie_acoustic")  # 자연·풍류
+        self.assertEqual(top("sijo_dongjitdal"), "ballad_ost")    # 그리움
+
+    def test_taste_prior_breaks_ties_ballad_hiphop_kpop_acoustic(self):
+        order = sorted(USER_GENRE_PRIOR, key=USER_GENRE_PRIOR.get, reverse=True)
+        self.assertEqual(order, ["ballad_ost", "hiphop_lofi", "kpop_fusion", "indie_acoustic"])
+        neutral = analyze_mood("오늘도 걷는다", "free")["genres"]  # no strong theme
+        self.assertEqual(neutral[0]["genre"], "ballad_ost")
 
     def test_mode_from_themes(self):
         self.assertEqual(analyze_mood("눈물 이별 님 보내 서러운")["mode"], "minor")
@@ -104,16 +142,31 @@ class TestFusionComposer(unittest.TestCase):
                     for a, b in zip(lead, lead[1:]):
                         self.assertLessEqual(a["time"] + a["duration"], b["time"] + 1e-3)
 
-    def test_melody_is_pentatonic(self):
+    def test_melody_is_diatonic(self):
+        """7음 음계 (요나누키 5음 음계만 쓰면 트로트처럼 들린다)."""
         for pid, proj in self.projects.items():
             for v, ver in proj["versions"].items():
                 tonic_pc = NOTE_TO_SEMITONE[ver["key_name"].rstrip("m")]
                 do_pc = (tonic_pc - (0 if ver["mode"] == "major" else 9)) % 12
                 mod = ver["final_chorus_modulation"]
+                used = set()
                 with self.subTest(preset=pid, version=v):
                     for n in ver["tracks"]["lead"]["notes"]:
-                        self.assertTrue((n["pitch"] - do_pc) % 12 in PENTATONIC or
-                                        (mod and (n["pitch"] - do_pc - mod) % 12 in PENTATONIC))
+                        rel = (n["pitch"] - do_pc) % 12
+                        self.assertTrue(rel in MAJOR_STEPS or (mod and (rel - mod) % 12 in MAJOR_STEPS))
+                        used.add(rel)
+                    self.assertTrue(used & {5, 11}, "the melody should use more than the pentatonic notes")
+
+    def test_sung_lines_avoid_awkward_leaps(self):
+        steps = tritones = 0
+        for proj in self.projects.values():
+            for ver in proj["versions"].values():
+                lead = ver["tracks"]["lead"]["notes"]
+                for a, b in zip(lead, lead[1:]):
+                    if b["time"] - (a["time"] + a["duration"]) < 0.6:
+                        steps += 1
+                        tritones += abs(a["pitch"] - b["pitch"]) == 6
+        self.assertLess(tritones / steps, 0.005)
 
     def test_hook_repeats_identically(self):
         for pid, proj in self.projects.items():
@@ -156,19 +209,36 @@ class TestFusionComposer(unittest.TestCase):
         # 장구 strokes (41/37) layered in the K-pop beat
         drums = {n["pitch"] for n in by_genre["kpop_fusion"]["tracks"]["drums"]["notes"]}
         self.assertTrue({41, 37, 36, 39} <= drums)
-        # lo-fi: rap verse (dense 16ths) + swing
-        self.assertTrue(any(n.get("rap") for n in by_genre["hiphop_lofi"]["tracks"]["lead"]["notes"]))
+        # hip-hop: melodic rap verse + 808 + swing; rap lines end short instead of a held trot-like note
+        hh = by_genre["hiphop_lofi"]
+        self.assertEqual(hh["tracks"]["bass"]["instrument"], "bass_808")
+        rap = [n for n in hh["tracks"]["lead"]["notes"] if n.get("rap")]
+        self.assertTrue(rap)
+        self.assertLessEqual(max(n["duration"] for n in rap), 1.0 + 1e-6)
         offbeats = [n["time"] % 1 for n in by_genre["hiphop_lofi"]["tracks"]["drums"]["notes"]]
         self.assertTrue(any(abs(x - 0.58) < 1e-6 for x in offbeats))
         # ballad: final chorus key change
         self.assertGreater(by_genre["ballad_ost"]["final_chorus_modulation"], 0)
 
-    def test_kkeokgi_and_yoseong_present(self):
-        proj = self.projects["goryeo_gasiri"]  # minor mood
-        kinds = {(n.get("ornament") or {}).get("type") for ver in proj["versions"].values()
-                 for n in ver["tracks"]["lead"]["notes"]}
+    def test_pop_vocal_expression_without_kkeokgi(self):
+        """꺾기(퇴성)는 트로트 느낌이 나서 쓰지 않고, 늦은 비브라토·스쿱·런으로 표현한다."""
+        kinds = {(n.get("ornament") or {}).get("type") for proj in self.projects.values()
+                 for ver in proj["versions"].values() for n in ver["tracks"]["lead"]["notes"]}
         self.assertIn("yoseong", kinds)
-        self.assertIn("toeseong", kinds)
+        self.assertIn("scoop", kinds)
+        self.assertNotIn("toeseong", kinds)
+        melisma = sum(1 for proj in self.projects.values() for ver in proj["versions"].values()
+                      for n in ver["tracks"]["lead"]["notes"] if n.get("melisma"))
+        self.assertGreater(melisma, 0)
+
+    def test_modern_harmony(self):
+        proj = self.projects["sijo_cheongsanri"]
+        by_genre = {ver["genre"]: ver for ver in proj["versions"].values()}
+        chords = {c["chord"] for c in by_genre["ballad_ost"]["sheet_chords"]}
+        self.assertTrue(any(("add9" in c or "maj7" in c or "sus4" in c) for c in chords))
+        self.assertTrue(any("/" in c for c in chords))  # slash chords: descending bass line
+        insts = {n.get("inst") for n in by_genre["ballad_ost"]["tracks"]["chords"]["notes"]}
+        self.assertIn("strings", insts)
 
     def test_deterministic(self):
         p = get_preset("sijo_hoegoga")
@@ -202,9 +272,9 @@ class TestFusionComposer(unittest.TestCase):
             return [n["pitch"] for n in lead_notes_in(prj["versions"]["A"], l["start_measure"] * 4,
                                                       (l["start_measure"] + l["measures"]) * 4)]
 
-        verse_before, chorus_before = tune(proj, "Verse 1 · 원문"), tune(proj, "Chorus · 훅")
+        verse_before, chorus_before = tune(proj, "Verse 1 · 현대어"), tune(proj, "Chorus · 훅")
         proj = self.fc.regenerate_section(proj, "Chorus 2 · 훅", "lead", "")
-        self.assertEqual(tune(proj, "Verse 1 · 원문"), verse_before)
+        self.assertEqual(tune(proj, "Verse 1 · 현대어"), verse_before)
         self.assertNotEqual(tune(proj, "Chorus · 훅"), chorus_before)
         self.assertEqual(tune(proj, "Chorus · 훅"), tune(proj, "Chorus 2 · 훅"))
 
@@ -238,6 +308,11 @@ class TestFusionApi(unittest.TestCase):
         self.assertTrue(a["has_preset_rewrite"])
         edited = self.client.post("/api/fusion/arrange", json={"poem": p["lyrics"] + "\n새 줄", "preset_id": p["id"]}).json()
         self.assertFalse(edited["has_preset_rewrite"])  # poem changed → no stale preset hook
+        self.assertEqual(a["lyric_style"], "modern")
+        orig = self.client.post("/api/fusion/arrange", json={"poem": p["lyrics"], "preset_id": p["id"],
+                                                              "lyric_style": "original"}).json()
+        self.assertEqual(orig["lyric_style"], "original")
+        self.assertIn("[Verse 1 · 원문]", orig["song_lyrics"])
         self.assertEqual(self.client.post("/api/fusion/arrange", json={"poem": " "}).status_code, 400)
 
     def test_compose_variation_edit_export_flow(self):
@@ -267,10 +342,22 @@ class TestFusionApi(unittest.TestCase):
         midi = self.client.post("/api/export-midi", json={"project": upd.json(), "version": "A"})
         self.assertEqual(midi.status_code, 200)
         self.assertEqual(midi.content[:4], b"MThd")
-        self.assertEqual(struct.unpack(">H", midi.content[10:12])[0], 6)  # tempo track + 5 instrument tracks
+        # tempo track + 5 instrument tracks (+ a layer track when strings/pads are layered in)
+        self.assertIn(struct.unpack(">H", midi.content[10:12])[0], (6, 7))
 
         bad = self.client.post("/api/fusion/variations", json={"project": upd.json(), "version": "Z"})
         self.assertEqual(bad.status_code, 400)
+
+    def test_compose_with_original_lyric_style(self):
+        p = get_preset("sijo_cheongsanri")
+        res = self.client.post("/api/compose", json={"genre": "fusion", "poem": p["lyrics"], "preset_id": p["id"],
+                                                     "lyric_style": "original", "seed": 1})
+        self.assertEqual(res.status_code, 200)
+        names = [s["name"] for s in res.json()["sections"]]
+        self.assertIn("Verse 1 · 원문", names)
+        modern = self.client.post("/api/compose", json={"genre": "fusion", "poem": p["lyrics"],
+                                                        "preset_id": p["id"], "seed": 1}).json()
+        self.assertIn("Verse 1 · 현대어", [s["name"] for s in modern["sections"]])
 
     def test_plain_lyrics_are_arranged_automatically(self):
         res = self.client.post("/api/compose", json={"genre": "fusion", "lyrics": "바람이 불어오는 곳\n그곳으로 가네"})
